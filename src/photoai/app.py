@@ -4,17 +4,9 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
+from PySide6.QtWidgets import QApplication
 
-
-class MainWindow(QMainWindow):
-    """Main application window."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setWindowTitle("Photo AI Editor")
-        self.resize(1280, 800)
-        self.setCentralWidget(QWidget())
+from photoai.ui.main_window import MainWindow
 
 
 def main() -> None:

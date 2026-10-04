@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from photoai.app import MainWindow
+from photoai.ui.main_window import MainWindow
 
 
 def test_window_opens(qtbot) -> None:
