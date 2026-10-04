@@ -1,0 +1,9 @@
+# .cursor/rules/ui.mdc
+---
+description: PySide6 UI code
+globs: src/photoai/ui/**/*.py
+alwaysApply: false
+---
+- Use signals/slots; no business logic in widgets.
+- Rendering and AI calls go through QThreadPool workers.
+- Debounce slider changes (~50 ms) before re-rendering the preview.

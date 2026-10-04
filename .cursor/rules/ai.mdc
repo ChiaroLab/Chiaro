@@ -1,0 +1,9 @@
+# .cursor/rules/ai.mdc
+---
+description: AI providers and advisor
+globs: src/photoai/ai/**/*.py
+alwaysApply: false
+---
+- Providers implement the VisionProvider protocol; UI never imports a provider directly.
+- Model output is parsed into Pydantic models and clamped to each op's param range.
+- API keys come from env vars / keyring, never from code. Tests use FakeProvider.

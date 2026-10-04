@@ -1,0 +1,9 @@
+# .cursor/rules/core.mdc
+---
+description: Image processing core and ops
+globs: src/photoai/core/**/*.py, src/photoai/analysis/**/*.py
+alwaysApply: false
+---
+- Vectorize with NumPy/OpenCV; no Python loops over pixels.
+- Ops are pure, typed, and clip output to [0, 1].
+- Convert to OpenCV's BGR/uint8 only inside the op, and convert back.
