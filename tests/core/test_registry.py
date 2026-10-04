@@ -14,6 +14,7 @@ from photoai.core.registry import (
     register_op,
     validate_recipe,
 )
+from photoai.exceptions import DuplicateOpError, UnknownOpError, UnknownParamError
 
 _EV = Param(name="ev", min=-3, max=3, default=0, step=0.1, label="Exposure")
 
@@ -54,7 +55,7 @@ def test_register_and_get() -> None:
 def test_duplicate_register_raises() -> None:
     _register_exposure()
 
-    with pytest.raises(ValueError, match="already registered"):
+    with pytest.raises(DuplicateOpError, match="already registered"):
 
         @register_op("exposure", params=[_EV])
         def exposure_dup(
@@ -66,7 +67,7 @@ def test_duplicate_register_raises() -> None:
 
 
 def test_get_unknown_raises() -> None:
-    with pytest.raises(KeyError, match="Unknown op"):
+    with pytest.raises(UnknownOpError, match="Unknown op"):
         get("missing")
 
 
@@ -85,14 +86,14 @@ def test_validate_clamps_high_and_low() -> None:
 
 def test_validate_rejects_unknown_op() -> None:
     recipe = Recipe(steps=[Step(op="nope", params={})])
-    with pytest.raises(ValueError, match="Unknown op"):
+    with pytest.raises(UnknownOpError, match="Unknown op"):
         validate_recipe(recipe)
 
 
 def test_validate_rejects_unknown_param_key() -> None:
     _register_exposure()
     recipe = Recipe(steps=[Step(op="exposure", params={"ev": 1, "bogus": 2})])
-    with pytest.raises(ValueError, match="Unknown param"):
+    with pytest.raises(UnknownParamError, match="Unknown param"):
         validate_recipe(recipe)
 
 
