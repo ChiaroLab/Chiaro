@@ -81,13 +81,13 @@ Goal: an empty but runnable app window, with Cursor already knowing the architec
 **Exit gate:** `uv run photoai` opens a blank window; `uv run pytest`, `ruff check` and `pyright` all pass; rules show up in Cursor Settings › Rules.
 
 - [x] **0.1 Install Cursor** from cursor.com, sign in, and import your VS Code settings/extensions when prompted. Install the Python extension (Cursor ships its own fork; accept the suggested one).
-- [ ] **0.2 Configure Cursor** — Settings › Models: pick one strong model for Plan mode and a fast one for small edits. Turn on Privacy Mode if you'd rather your code isn't retained. Learn the four modes: **Agent** (edits files), **Ask** (read-only, for learning the codebase), **Plan** (researches, asks questions, writes a reviewable plan, then builds), **Debug** (runtime evidence for tricky bugs). `Shift+Tab` cycles them.
-- [ ] **0.3 Add User Rules** (Settings › Rules › User Rules), global across projects, e.g. "Prefer small diffs. Explain trade-offs before large refactors. Never add dependencies without saying so."
+- [x] **0.2 Configure Cursor** — Settings › Models: pick one strong model for Plan mode and a fast one for small edits. Turn on Privacy Mode if you'd rather your code isn't retained. Learn the four modes: **Agent** (edits files), **Ask** (read-only, for learning the codebase), **Plan** (researches, asks questions, writes a reviewable plan, then builds), **Debug** (runtime evidence for tricky bugs). `Shift+Tab` cycles them.
+- [x] **0.3 Add User Rules** (Settings › Rules › User Rules), global across projects, e.g. "Prefer small diffs. Explain trade-offs before large refactors. Never add dependencies without saying so."
 - [x] **0.4 Create the repo**: install `uv`, then `uv init --package photo-ai-editor`, `git init`, first commit, push to GitHub.
 - [x] **0.5 Write `AGENTS.md`** at the repo root (Cursor reads it automatically; keep it short, because it's loaded into every chat). Template below.
 - [x] **0.6 Add scoped rules** in `.cursor/rules/` — they must be `.mdc` files; plain `.md` files there are silently ignored. Each has frontmatter with `description`, `globs`, `alwaysApply`.
 - [x] **0.7 Bootstrap tooling** with the agent (prompt below).
-- [ ] **0.8 Add sample images** to `tests/fixtures/images/`: \~10 small JPEGs that are underexposed, overexposed, blue-cast, low-contrast, noisy, blurry, tilted, and one "good" control. These drive every later test.
+- [x] **0.8 Add sample images** to `tests/fixtures/images/`: \~10 small JPEGs that are underexposed, overexposed, blue-cast, low-contrast, noisy, blurry, tilted, and one "good" control. These drive every later test.
 - [x] **0.9 Commit** and tag `v0.0.1`.
 
 **`AGENTS.md` template**
@@ -183,7 +183,7 @@ Goal: open a photo, adjust it with sliders, undo, export. No AI yet, but the rec
 
 **Exit gate:** edit a 24 MP JPEG with no visible slider lag on the preview; export matches the preview; undo/redo works.
 
-- [ ] **1.1 Image I/O** — load JPEG/PNG/TIFF to float32 RGB, honor EXIF orientation, save with quality option, keep EXIF on export.
+- [x] **1.1 Image I/O** — load JPEG/PNG/TIFF to float32 RGB, honor EXIF orientation, save with quality option, keep EXIF on export.
 - [ ] **1.2 Recipe model + op registry (P)** — Pydantic `Param`, `Step`, `Recipe`; registry decorator declaring param ranges.
 - [ ] **1.3 Basic ops** — exposure, contrast, highlights, shadows, white balance (temperature/tint), saturation, vibrance, sharpening, rotate/straighten, crop.
 - [ ] **1.4 Pipeline** — `render(img, recipe, preview)` with a cached downscaled preview (long edge \~1600 px) and per-step result caching.
