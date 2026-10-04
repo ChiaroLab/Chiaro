@@ -1,0 +1,88 @@
+[project]
+name = "ai-photo-editor"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.0",
+    "pre-commit>=4.6.2",
+    "ruff>=0.16.10",
+]
+
+
+[tool.mypy]
+python_version = "3.13"
+namespace_packages = true
+explicit_package_bases = true
+
+# Don't fail because third-party packages lack type stubs.
+
+ignore_missing_imports = true
+
+# Type-check the bodies of functions that don't have annotations.
+
+check_untyped_defs = true
+
+# Useful baseline strictness.
+
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+indent-width = 4
+
+exclude = [
+".ipynb",
+".pre-commit-config.yaml",
+".*.yaml$",
+".*.txt",
+]
+
+[tool.ruff.lint]
+select = [
+"F",      # Pyflakes
+"I",      # isort
+"PL",     # Pylint
+"C90",    # McCabe complexity
+"PTH",    # pathlib
+"A",      # flake8-builtins
+"RET",    # flake8-return
+"N",      # pep8-naming
+]
+
+ignore = [
+"PLW2901",  # Redefined loop variable
+"PLR2004",  # Magic value used in comparison
+]
+
+fixable = ["ALL"]
+unfixable = []
+
+[tool.ruff.lint.pylint]
+max-args = 7
+
+[tool.ruff.lint.isort]
+section-order = [
+"future",
+"standard-library",
+"third-party",
+"first-party",
+"local-folder",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "lf"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
