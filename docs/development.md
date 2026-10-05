@@ -34,6 +34,22 @@ uv run pre-commit install
 Agent-facing project brief: [AGENTS.md](../AGENTS.md). Longer product roadmap:
 [ROADMAP.md](ROADMAP.md).
 
+## Branching and CI
+
+Integration branch is `develop`. Release branch is `main`.
+
+1. Open feature work from `develop` and merge via PR into `develop` (no CI).
+2. When releasing, open a PR from `develop` into `main`. CI runs on that PR.
+3. After merge, tag the release as `vX.Y.Z` (CI also runs on `v*` tags).
+
+GitHub branch protection on `main` (Settings → Branches / Rulesets):
+
+- Require a pull request before merging
+- Require the CI status check (`check`) to pass
+- Prefer merging only from `develop` (restrict direct pushes to `main`)
+
+Run lint/tests locally before merging into `develop` (`uv run ruff check --fix . && uv run ruff format .`, `uv run ty check`, `uv run pytest -q`).
+
 ## Architecture
 
 Dependency direction is **ui → ai/analysis → core**. `core/` must not import Qt.
