@@ -20,8 +20,8 @@ dev = [
     "pre-commit>=4.6.2",
     "pytest",
     "pytest-qt",
-    "pyright",
     "ruff>=0.16.10",
+    "ty",
 ]
 
 [build-system]
@@ -81,12 +81,12 @@ indent-style = "space"
 skip-magic-trailing-comma = false
 line-ending = "lf"
 
-[tool.pyright]
+[tool.ty.src]
 include = ["src"]
-pythonVersion = "3.12"
-typeCheckingMode = "standard"
-venvPath = "."
-venv = ".venv"
+
+[tool.ty.environment]
+python-version = "3.12"
+python = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

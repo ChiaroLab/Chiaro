@@ -6,7 +6,7 @@ and proposes an editable recipe of non-destructive fixes.
 - Run: `uv run photoai`
 - Test: `uv run pytest -q`
 - Lint/format: `uv run ruff check --fix . && uv run ruff format .`
-- Types: `uv run pyright`
+- Types: `uv run ty check`
 
 ## Architecture (dependency direction: ui -> ai/analysis -> core)
 - `core/`: image I/O, ops, Recipe model, pipeline. NO Qt imports.

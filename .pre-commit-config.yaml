@@ -15,9 +15,9 @@ repos:
         types: [python]
         stages: [pre-commit, pre-push]
 
-      - id: pyright
-        name: Pyright
-        entry: uv run pyright
+      - id: ty
+        name: ty
+        entry: uv run ty check
         language: system
         stages: [pre-push]
         always_run: true
