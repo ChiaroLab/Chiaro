@@ -2,9 +2,9 @@
 
 import numpy as np
 import numpy.typing as npt
+from helpers import assert_noop
 
 from photoai.core.ops.rotate import rotate
-from tests.core.ops.helpers import assert_noop
 
 
 def test_default_is_noop(sample_img: npt.NDArray[np.float32]) -> None:

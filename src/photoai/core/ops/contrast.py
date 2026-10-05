@@ -18,9 +18,9 @@ def contrast(
     """Apply a smooth contrast curve. Default ``amount=0`` is a no-op."""
     if amount == 0.0:
         return img.copy()
-    strength = float(amount) / 100.0
-    k = strength * 0.8
-    return clip01((img - 0.5) * (1.0 + k) + 0.5)
+    k = (float(amount) / 100.0) * 0.8
+    mid = img - 0.5
+    return clip01(0.5 + mid * (1.0 + k) / (1.0 + abs(k) * 2.0 * np.abs(mid)))
 
 
 def register() -> None:
