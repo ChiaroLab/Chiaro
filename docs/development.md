@@ -1,0 +1,99 @@
+# Development guide
+
+Setup and conventions for working on Photo AI Editor.
+
+## Prerequisites
+
+- Python 3.12+
+- [uv](https://docs.astral.sh/uv/)
+- A display for running the app and UI tests (`pytest-qt`)
+
+## Setup
+
+From the repository root:
+
+```bash
+uv sync --group dev
+```
+
+Optional: enable git hooks from [`.pre-commit-config.yaml`](../.pre-commit-config.yaml):
+
+```bash
+uv run pre-commit install
+```
+
+## Commands
+
+| Task           | Command                                              |
+| -------------- | ---------------------------------------------------- |
+| Run the app    | `uv run photoai`                                     |
+| Tests          | `uv run pytest -q`                                   |
+| Lint + format  | `uv run ruff check --fix . && uv run ruff format .` |
+| Type check     | `uv run ty check`                                    |
+
+Agent-facing project brief: [AGENTS.md](../AGENTS.md). Longer product roadmap:
+[ROADMAP.md](ROADMAP.md).
+
+## Architecture
+
+Dependency direction is **ui → ai/analysis → core**. `core/` must not import Qt.
+
+| Package     | Role                                              |
+| ----------- | ------------------------------------------------- |
+| `core/`     | Image I/O, ops, Recipe model, registry            |
+| `analysis/` | Deterministic metrics → Diagnosis (placeholder)   |
+| `ai/`       | Vision providers + advisor (placeholder)          |
+| `ui/`       | Qt widgets; heavy work in `ui/workers.py`         |
+
+Images are float32 NumPy arrays, RGB, range `[0, 1]`, shape `(H, W, 3)`.
+
+Every op is a pure function `op(img, **params) -> img`, registered in
+`core/registry.py` with param min/max/default/step.
+
+## What’s implemented
+
+**Shipped in the UI**
+
+- Open / Save As for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
+- Fit-to-window preview (`ui/image_view.py`)
+- Background I/O via `QThreadPool` (`ui/workers.py`)
+
+**In core, not yet exposed in the UI**
+
+- `Recipe` / `Step` / `Param` (`core/recipe.py`)
+- Op registry (`core/registry.py`)
+- Builtin ops: `exposure`, `contrast`, `highlights`, `shadows`, `white_balance`,
+  `saturation`, `vibrance`, `sharpen`, `rotate`, `crop`
+
+**Placeholders**
+
+- `ai/` and `analysis/` packages exist but are empty
+- No pipeline renderer, adjustments panel, history, or Analyze UI yet
+
+## Adding an op
+
+1. Create `src/photoai/core/ops/<name>.py` with a pure function, a `Param` tuple,
+   and a `register()` that calls `register_op(...)`. See
+   [`exposure.py`](../src/photoai/core/ops/exposure.py) as a template.
+2. Clip output to `[0, 1]`. Do not mutate the input array (return a copy or a new
+   array). Default params should be a no-op.
+3. Import and list the op in [`ops/__init__.py`](../src/photoai/core/ops/__init__.py)
+   (`_BUILTIN_OPS` and exports). Importing the package registers builtins.
+4. Add a pytest under `tests/core/ops/` using fixtures in `tests/fixtures/images`
+   and helpers in `tests/core/ops/helpers.py` (assert default is a no-op; one
+   directional behavior check).
+5. Ask before adding a new third-party dependency.
+
+## UI notes
+
+- Keep business logic out of widgets; use signals/slots.
+- Long-running work (load, save, future render/analyze) goes through workers on
+  `QThreadPool`, not the UI thread.
+- See `.cursor/rules/` for scoped agent rules (`core`, `ui`, `ai`).
+
+## Conventions
+
+- Never mutate the original image buffer.
+- Never block the UI thread.
+- Ask before adding a dependency.
+- Prefer small, focused diffs; match existing style in neighboring files.
