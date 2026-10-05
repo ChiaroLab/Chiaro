@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 import numpy.typing as npt
-from helpers import assert_noop, luma
+from helpers import apply_op, assert_noop, luma
 
 from photoai.core.ops.sharpen import sharpen
 
@@ -14,11 +14,11 @@ def _laplacian_var(img: npt.NDArray[np.float32]) -> float:
 
 
 def test_default_is_noop(sample_img: npt.NDArray[np.float32]) -> None:
-    assert_noop(sample_img, sharpen(sample_img))
+    assert_noop(sample_img, apply_op(sharpen, sample_img))
 
 
 def test_positive_amount_raises_laplacian_variance(
     sample_img: npt.NDArray[np.float32],
 ) -> None:
-    out = sharpen(sample_img, amount=150, radius=1.0)
+    out = apply_op(sharpen, sample_img, amount=150, radius=1.0)
     assert _laplacian_var(out) > _laplacian_var(sample_img)
