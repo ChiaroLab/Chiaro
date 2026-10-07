@@ -1,0 +1,262 @@
+"""Tests for core.pipeline Renderer: ordering, preview, and step caching."""
+
+from pathlib import Path
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+
+import photoai.core.ops  # noqa: F401 — ensure builtins importable
+from photoai.core.image_io import load
+from photoai.core.ops import ensure_ops_registered
+from photoai.core.pipeline import PREVIEW_LONG_EDGE, Renderer, downscale_for_preview
+from photoai.core.recipe import Param, Recipe, Step
+from photoai.core.registry import clear_registry, get, register_op, validate_recipe
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "images"
+SAMPLE = FIXTURES / "01_good_1.jpg"
+
+
+@pytest.fixture
+def sample_img() -> npt.NDArray[np.float32]:
+    return load(SAMPLE).pixels
+
+
+@pytest.fixture(autouse=True)
+def _ops_registered() -> None:
+    ensure_ops_registered()
+    yield
+
+
+def _manual_apply(
+    img: npt.NDArray[np.float32],
+    recipe: Recipe,
+) -> npt.NDArray[np.float32]:
+    recipe = validate_recipe(recipe)
+    out = img
+    for step in recipe.steps:
+        if not step.enabled:
+            continue
+        out = get(step.op).func(out, **step.params)
+    return out
+
+
+def test_render_applies_enabled_steps_in_order(sample_img: npt.NDArray[np.float32]) -> None:
+    recipe = Recipe(
+        steps=[
+            Step(op="exposure", params={"ev": 0.5}),
+            Step(op="contrast", params={"amount": 30}),
+        ]
+    )
+    renderer = Renderer()
+    # Image already small — preview == full path shape-wise for fixtures
+    out = renderer.render(sample_img, recipe, preview=True)
+    expected = _manual_apply(downscale_for_preview(sample_img), recipe)
+    assert out.shape == expected.shape
+    assert np.allclose(out, expected, atol=1e-5)
+
+
+def test_disabled_steps_are_skipped(sample_img: npt.NDArray[np.float32]) -> None:
+    recipe = Recipe(
+        steps=[
+            Step(op="exposure", params={"ev": 1.0}),
+            Step(op="contrast", enabled=False, params={"amount": 80}),
+            Step(op="saturation", params={"amount": 40}),
+        ]
+    )
+    out = Renderer().render(sample_img, recipe, preview=True)
+    expected = _manual_apply(downscale_for_preview(sample_img), recipe)
+    assert np.allclose(out, expected, atol=1e-5)
+
+
+def test_preview_downscales_long_edge() -> None:
+    img = np.zeros((2000, 3000, 3), dtype=np.float32)
+    img[:, :, 0] = 0.25
+    out = Renderer().render(img, Recipe(), preview=True)
+    assert max(out.shape[0], out.shape[1]) == PREVIEW_LONG_EDGE
+    assert out.shape[2] == 3
+    assert out.dtype == np.float32
+
+
+def test_preview_does_not_upscale_small_image() -> None:
+    img = np.full((100, 200, 3), 0.5, dtype=np.float32)
+    out = Renderer().render(img, Recipe(), preview=True)
+    assert out.shape == img.shape
+
+
+def test_full_res_keeps_input_shape() -> None:
+    img = np.zeros((2000, 3000, 3), dtype=np.float32)
+    recipe = Recipe(steps=[Step(op="exposure", params={"ev": 0.25})])
+    out = Renderer().render(img, recipe, preview=False)
+    assert out.shape == img.shape
+
+
+def test_preview_matches_manual_downscale_then_ops(
+    sample_img: npt.NDArray[np.float32],
+) -> None:
+    recipe = Recipe(
+        steps=[
+            Step(op="exposure", params={"ev": -0.3}),
+            Step(op="vibrance", params={"amount": 25}),
+        ]
+    )
+    base = downscale_for_preview(sample_img)
+    expected = _manual_apply(base, recipe)
+    out = Renderer().render(sample_img, recipe, preview=True)
+    assert np.allclose(out, expected, atol=1e-5)
+
+
+def test_returned_array_mutation_does_not_corrupt_cache(
+    sample_img: npt.NDArray[np.float32],
+) -> None:
+    recipe = Recipe(steps=[Step(op="exposure", params={"ev": 0.5})])
+    renderer = Renderer()
+    first = renderer.render(sample_img, recipe, preview=True)
+    snapshot = first.copy()
+    first[:] = 0.0
+    second = renderer.render(sample_img, recipe, preview=True)
+    assert np.allclose(second, snapshot, atol=1e-5)
+
+
+def test_prefix_cache_reruns_from_changed_step_only() -> None:
+    clear_registry()
+    counts = {"a": 0, "b": 0, "c": 0}
+    amount = Param(name="amount", min=0, max=100, default=0, step=1, label="Amount")
+
+    @register_op("count_a", params=[amount])
+    def count_a(
+        img: npt.NDArray[np.float32],
+        *,
+        amount: float = 0.0,
+    ) -> npt.NDArray[np.float32]:
+        counts["a"] += 1
+        return (img + amount * 0.001).astype(np.float32, copy=False)
+
+    @register_op("count_b", params=[amount])
+    def count_b(
+        img: npt.NDArray[np.float32],
+        *,
+        amount: float = 0.0,
+    ) -> npt.NDArray[np.float32]:
+        counts["b"] += 1
+        return (img + amount * 0.001).astype(np.float32, copy=False)
+
+    @register_op("count_c", params=[amount])
+    def count_c(
+        img: npt.NDArray[np.float32],
+        *,
+        amount: float = 0.0,
+    ) -> npt.NDArray[np.float32]:
+        counts["c"] += 1
+        return (img + amount * 0.001).astype(np.float32, copy=False)
+
+    img = np.full((64, 64, 3), 0.2, dtype=np.float32)
+    renderer = Renderer()
+    recipe1 = Recipe(
+        steps=[
+            Step(op="count_a", params={"amount": 1}),
+            Step(op="count_b", params={"amount": 2}),
+            Step(op="count_c", params={"amount": 3}),
+        ]
+    )
+    renderer.render(img, recipe1, preview=True)
+    assert counts == {"a": 1, "b": 1, "c": 1}
+
+    recipe2 = Recipe(
+        steps=[
+            Step(op="count_a", params={"amount": 1}),
+            Step(op="count_b", params={"amount": 2}),
+            Step(op="count_c", params={"amount": 9}),
+        ]
+    )
+    renderer.render(img, recipe2, preview=True)
+    assert counts == {"a": 1, "b": 1, "c": 2}
+
+    recipe3 = Recipe(
+        steps=[
+            Step(op="count_a", params={"amount": 5}),
+            Step(op="count_b", params={"amount": 2}),
+            Step(op="count_c", params={"amount": 9}),
+        ]
+    )
+    renderer.render(img, recipe3, preview=True)
+    assert counts == {"a": 2, "b": 2, "c": 3}
+
+    clear_registry()
+    ensure_ops_registered()
+
+
+def test_new_image_identity_clears_preview_cache() -> None:
+    clear_registry()
+    calls = {"n": 0}
+    amount = Param(name="amount", min=0, max=100, default=0, step=1, label="Amount")
+
+    @register_op("count_once", params=[amount])
+    def count_once(
+        img: npt.NDArray[np.float32],
+        *,
+        amount: float = 0.0,
+    ) -> npt.NDArray[np.float32]:
+        calls["n"] += 1
+        return img.copy()
+
+    img_a = np.full((32, 32, 3), 0.1, dtype=np.float32)
+    img_b = np.full((32, 32, 3), 0.9, dtype=np.float32)
+    recipe = Recipe(steps=[Step(op="count_once", params={"amount": 1})])
+    renderer = Renderer()
+    renderer.render(img_a, recipe, preview=True)
+    renderer.render(img_a, recipe, preview=True)
+    assert calls["n"] == 1
+    renderer.render(img_b, recipe, preview=True)
+    assert calls["n"] == 2
+
+    clear_registry()
+    ensure_ops_registered()
+
+
+def test_toggling_enabled_invalidates_from_that_step() -> None:
+    clear_registry()
+    counts = {"a": 0, "b": 0}
+    amount = Param(name="amount", min=0, max=100, default=0, step=1, label="Amount")
+
+    @register_op("count_a", params=[amount])
+    def count_a(
+        img: npt.NDArray[np.float32],
+        *,
+        amount: float = 0.0,
+    ) -> npt.NDArray[np.float32]:
+        counts["a"] += 1
+        return img.copy()
+
+    @register_op("count_b", params=[amount])
+    def count_b(
+        img: npt.NDArray[np.float32],
+        *,
+        amount: float = 0.0,
+    ) -> npt.NDArray[np.float32]:
+        counts["b"] += 1
+        return img.copy()
+
+    img = np.full((32, 32, 3), 0.3, dtype=np.float32)
+    renderer = Renderer()
+    on = Recipe(
+        steps=[
+            Step(op="count_a", params={"amount": 1}),
+            Step(op="count_b", params={"amount": 1}),
+        ]
+    )
+    renderer.render(img, on, preview=True)
+    assert counts == {"a": 1, "b": 1}
+
+    off = Recipe(
+        steps=[
+            Step(op="count_a", params={"amount": 1}),
+            Step(op="count_b", enabled=False, params={"amount": 1}),
+        ]
+    )
+    renderer.render(img, off, preview=True)
+    # step b fingerprint changed (enabled); a unchanged
+    assert counts == {"a": 1, "b": 1}
+
+    clear_registry()
+    ensure_ops_registered()
