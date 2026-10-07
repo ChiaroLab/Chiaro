@@ -149,6 +149,9 @@ activemq-data/
 # SageMath parsed files
 *.sage.py
 
+# Local developer config (see photoai.example.toml)
+photoai.toml
+
 # Environments
 .env
 .envrc

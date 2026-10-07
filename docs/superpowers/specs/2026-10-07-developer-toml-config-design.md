@@ -43,8 +43,10 @@ src/photoai/log.py            # accept resolved level
 class LoggingConfig(BaseModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
+
 class PipelineConfig(BaseModel):
     preview_long_edge: int = 1600  # must be >= 1
+
 
 class AppConfig(BaseModel):
     logging: LoggingConfig = LoggingConfig()

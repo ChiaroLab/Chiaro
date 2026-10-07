@@ -4,11 +4,13 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
+from photoai.config import DEFAULT_PREVIEW_LONG_EDGE, get_config
 from photoai.core.recipe import Recipe, Step
 from photoai.core.registry import get, validate_recipe
 from photoai.log import get_logger
 
-PREVIEW_LONG_EDGE = 1600
+# Re-export default for tests / docs; runtime uses get_config().
+PREVIEW_LONG_EDGE = DEFAULT_PREVIEW_LONG_EDGE
 
 logger = get_logger(__name__)
 
@@ -16,17 +18,18 @@ Fingerprint = tuple[str, bool, tuple[tuple[str, float], ...]]
 
 
 def downscale_for_preview(img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
-    """Return a float32 RGB copy with long edge at most ``PREVIEW_LONG_EDGE``."""
+    """Return a float32 RGB copy with long edge at most the configured preview size."""
     if img.ndim != 3 or img.shape[2] != 3:
         msg = f"Expected HxWx3 RGB array, got shape {img.shape}"
         raise ValueError(msg)
 
+    preview_long_edge = get_config().pipeline.preview_long_edge
     height, width = img.shape[:2]
     long_edge = max(height, width)
-    if long_edge <= PREVIEW_LONG_EDGE:
+    if long_edge <= preview_long_edge:
         return np.array(img, dtype=np.float32, copy=True)
 
-    scale = PREVIEW_LONG_EDGE / float(long_edge)
+    scale = preview_long_edge / float(long_edge)
     new_w = max(1, int(round(width * scale)))
     new_h = max(1, int(round(height * scale)))
     resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
