@@ -7,9 +7,11 @@ from photoai.core.image_io import ImageData
 from photoai.core.ops import BUILTIN_OP_NAMES, ensure_ops_registered
 from photoai.core.recipe import Recipe, Step
 from photoai.core.registry import get, validate_recipe
+from photoai.log import get_logger
 from photoai.ui.workers import RenderPreviewJob
 
 _DEBOUNCE_MS = 50
+logger = get_logger(__name__)
 
 
 def _seeded_recipe() -> Recipe:
@@ -35,6 +37,9 @@ class EditorSession(QObject):
         self._recipe = _seeded_recipe()
         self._source: ImageData | None = None
         self._generation = 0
+        # Keep strong refs until signals fire — QRunnable autoDelete otherwise
+        # frees the job (and its PreviewSignals) before queued slots run.
+        self._inflight: set[RenderPreviewJob] = set()
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(_DEBOUNCE_MS)
@@ -50,7 +55,14 @@ class EditorSession(QObject):
         self._source = image
         self._generation += 1
         if image is None:
+            logger.info("Source cleared (generation=%d)", self._generation)
             return
+        logger.info(
+            "Source set shape=%s dtype=%s generation=%d",
+            image.pixels.shape,
+            image.pixels.dtype,
+            self._generation,
+        )
         self._debounce.start()
 
     def set_param(self, op: str, name: str, value: float) -> None:
@@ -78,6 +90,7 @@ class EditorSession(QObject):
             raise KeyError(msg)
 
         self._recipe = validate_recipe(Recipe(steps=steps))
+        logger.debug("Param %s.%s=%s", op, name, clamped)
         self.recipe_changed.emit(self._recipe)
         self._debounce.start()
 
@@ -93,18 +106,45 @@ class EditorSession(QObject):
 
     def _render_preview(self) -> None:
         if self._source is None:
+            logger.debug("Preview skipped: no source")
             return
         self._generation += 1
         generation = self._generation
         pixels = np.array(self._source.pixels, dtype=np.float32, copy=True)
         job = RenderPreviewJob(pixels, self._recipe)
-        job.signals.finished.connect(
-            lambda result, gen=generation: self._on_preview_finished(result, gen)
+        self._inflight.add(job)
+        logger.info(
+            "Starting preview job generation=%d inflight=%d shape=%s steps=%d",
+            generation,
+            len(self._inflight),
+            pixels.shape,
+            len(self._recipe.steps),
         )
-        job.signals.error.connect(self.error.emit)
+        job.signals.finished.connect(
+            lambda result, gen=generation, j=job: self._on_preview_finished(result, gen, j)
+        )
+        job.signals.error.connect(lambda message, j=job: self._on_preview_error(message, j))
         self._pool.start(job)
 
-    def _on_preview_finished(self, result: object, generation: int) -> None:
+    def _on_preview_finished(
+        self,
+        result: object,
+        generation: int,
+        job: RenderPreviewJob,
+    ) -> None:
+        self._inflight.discard(job)
         if generation != self._generation:
+            logger.debug(
+                "Discarding stale preview generation=%d current=%d",
+                generation,
+                self._generation,
+            )
             return
+        shape = getattr(result, "shape", None)
+        logger.info("Preview ready generation=%d shape=%s", generation, shape)
         self.preview_ready.emit(result)
+
+    def _on_preview_error(self, message: str, job: RenderPreviewJob) -> None:
+        self._inflight.discard(job)
+        logger.error("Preview job failed: %s", message)
+        self.error.emit(message)

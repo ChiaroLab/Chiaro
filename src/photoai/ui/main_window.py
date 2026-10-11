@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from photoai.core.image_io import ImageData
+from photoai.log import get_logger
 from photoai.ui.editor_session import EditorSession
 from photoai.ui.image_view import ImageView
 from photoai.ui.panels.adjustments import AdjustmentsPanel
@@ -22,6 +23,7 @@ from photoai.ui.workers import LoadImageJob, SaveImageJob
 
 _IMAGE_FILTER = "Images (*.jpg *.jpeg *.png *.tif *.tiff)"
 _SAVE_FILTERS = "JPEG (*.jpg *.jpeg);;PNG (*.png);;TIFF (*.tif *.tiff)"
+logger = get_logger(__name__)
 
 
 class MainWindow(QMainWindow):
@@ -35,6 +37,8 @@ class MainWindow(QMainWindow):
         self._image: ImageData | None = None
         self._busy = False
         self._pool = QThreadPool.globalInstance()
+        # Retain I/O jobs until signals fire (same lifetime issue as preview jobs).
+        self._io_jobs: set[LoadImageJob | SaveImageJob] = set()
 
         self._session = EditorSession(pool=self._pool, parent=self)
         self._session.preview_ready.connect(self._on_preview_ready)
@@ -84,6 +88,7 @@ class MainWindow(QMainWindow):
 
     def set_image(self, data: ImageData) -> None:
         """Display image data and enable Save (for tests and workers)."""
+        logger.info("set_image shape=%s", data.pixels.shape)
         self._image = data
         self._view.set_image(data.pixels)
         self._session.set_source(data)
@@ -135,38 +140,48 @@ class MainWindow(QMainWindow):
         self._start_save(path, quality)
 
     def _start_load(self, path: Path) -> None:
+        logger.info("Starting load path=%s", path)
         self._set_busy(True)
         job = LoadImageJob(path)
-        job.signals.loaded.connect(self._on_loaded)
-        job.signals.error.connect(self._on_io_error)
+        self._io_jobs.add(job)
+        job.signals.loaded.connect(lambda data, j=job: self._on_loaded(data, j))
+        job.signals.error.connect(lambda message, j=job: self._on_io_error(message, j))
         self._pool.start(job)
 
     def _start_save(self, path: Path, quality: int) -> None:
         assert self._image is not None
+        logger.info("Starting save path=%s quality=%d", path, quality)
         self._set_busy(True)
         job = SaveImageJob(path, self._image, quality=quality)
-        job.signals.saved.connect(self._on_saved)
-        job.signals.error.connect(self._on_io_error)
+        self._io_jobs.add(job)
+        job.signals.saved.connect(lambda p, j=job: self._on_saved(p, j))
+        job.signals.error.connect(lambda message, j=job: self._on_io_error(message, j))
         self._pool.start(job)
 
-    def _on_loaded(self, data: object) -> None:
+    def _on_loaded(self, data: object, job: LoadImageJob) -> None:
+        self._io_jobs.discard(job)
         self._set_busy(False)
         if isinstance(data, ImageData):
             self.set_image(data)
 
-    def _on_saved(self, path: object) -> None:
+    def _on_saved(self, path: object, job: SaveImageJob) -> None:
+        self._io_jobs.discard(job)
         self._set_busy(False)
         self.statusBar().showMessage(f"Saved {path}", 5000)
 
-    def _on_io_error(self, message: str) -> None:
+    def _on_io_error(self, message: str, job: LoadImageJob | SaveImageJob) -> None:
+        self._io_jobs.discard(job)
         self._set_busy(False)
+        logger.error("I/O error: %s", message)
         QMessageBox.critical(self, "Image I/O Error", message)
 
     def _on_preview_ready(self, pixels: object) -> None:
         if isinstance(pixels, np.ndarray):
+            logger.info("Updating view from preview shape=%s", pixels.shape)
             self._view.set_image(pixels)
 
     def _on_preview_error(self, message: str) -> None:
+        logger.error("Preview error: %s", message)
         QMessageBox.critical(self, "Preview Error", message)
 
     def _set_busy(self, busy: bool) -> None:

@@ -9,6 +9,9 @@ from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 from photoai.core.image_io import ImageData, load, save
 from photoai.core.pipeline import Renderer
 from photoai.core.recipe import Recipe
+from photoai.log import get_logger
+
+logger = get_logger(__name__)
 
 
 class WorkerSignals(QObject):
@@ -36,11 +39,19 @@ class LoadImageJob(QRunnable):
 
     @Slot()
     def run(self) -> None:
+        logger.info("LoadImageJob start path=%s", self.path)
         try:
             data = load(self.path)
         except Exception as exc:  # noqa: BLE001 — surface any I/O failure to UI
+            logger.exception("LoadImageJob failed path=%s", self.path)
             self.signals.error.emit(str(exc))
             return
+        logger.info(
+            "LoadImageJob done path=%s shape=%s dtype=%s",
+            self.path,
+            data.pixels.shape,
+            data.pixels.dtype,
+        )
         self.signals.loaded.emit(data)
 
 
@@ -56,11 +67,14 @@ class SaveImageJob(QRunnable):
 
     @Slot()
     def run(self) -> None:
+        logger.info("SaveImageJob start path=%s quality=%d", self.path, self.quality)
         try:
             save(self.path, self.image, quality=self.quality)
         except Exception as exc:  # noqa: BLE001 — surface any I/O failure to UI
+            logger.exception("SaveImageJob failed path=%s", self.path)
             self.signals.error.emit(str(exc))
             return
+        logger.info("SaveImageJob done path=%s", self.path)
         self.signals.saved.emit(self.path)
 
 
@@ -79,9 +93,16 @@ class RenderPreviewJob(QRunnable):
 
     @Slot()
     def run(self) -> None:
+        logger.debug(
+            "RenderPreviewJob start shape=%s steps=%d",
+            self.pixels.shape,
+            len(self.recipe.steps),
+        )
         try:
             out = Renderer().render(self.pixels, self.recipe, preview=True)
         except Exception as exc:  # noqa: BLE001 — surface any failure to UI
+            logger.exception("RenderPreviewJob failed")
             self.signals.error.emit(str(exc))
             return
+        logger.debug("RenderPreviewJob done shape=%s", out.shape)
         self.signals.finished.emit(out)
