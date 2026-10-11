@@ -1,4 +1,4 @@
-"""Dockable editor panels."""
+"""Editor side panels."""
 
 from photoai.ui.panels.adjustments import AdjustmentsPanel
 

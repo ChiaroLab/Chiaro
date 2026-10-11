@@ -1,0 +1,369 @@
+"""Main window assembly: regions, status bar, panel wiring, drag and drop, export."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence
+from PySide6.QtWidgets import (
+    QDialog,
+    QDockWidget,
+    QFileDialog,
+    QMenuBar,
+    QPushButton,
+    QToolBar,
+)
+from pytestqt.qtbot import QtBot
+
+from photoai.core.image_io import ImageData, load
+from photoai.ui.canvas import CompareMode
+from photoai.ui.empty_state import DropZone
+from photoai.ui.export_dialog import ExportDialog, ExportOptions
+from photoai.ui.main_window import MainWindow
+from photoai.ui.panels.ai_checklist import ChecklistState
+from photoai.ui.panels.histogram import HistogramWidget
+
+_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "images" / "01_good.jpg"
+
+
+@pytest.fixture
+def window(qtbot: QtBot) -> MainWindow:
+    main_window = MainWindow()
+
+    def drain_previews(closing: MainWindow) -> None:
+        # A preview result that arrives after its session is deleted raises
+        # inside the Qt event loop and fails whichever test is running by then,
+        # so let in-flight renders finish before the window is destroyed.
+        session = closing.session
+        qtbot.waitUntil(
+            lambda: (
+                not (
+                    session._debounce.isActive()
+                    or session._render_running
+                    or session._pending_render
+                )
+            ),
+            timeout=10_000,
+        )
+
+    qtbot.addWidget(main_window, before_close_func=drain_previews)
+    main_window.show()
+    qtbot.waitExposed(main_window)
+    return main_window
+
+
+def _image(width: int, height: int) -> ImageData:
+    pixels = np.zeros((height, width, 3), dtype=np.float32)
+    pixels[:, :, 1] = 0.5
+    return ImageData(pixels=pixels)
+
+
+def _crop_params(window: MainWindow) -> dict[str, float]:
+    return next(step.params for step in window.session.recipe.steps if step.op == "crop")
+
+
+def _wait_for_preview(qtbot: QtBot, window: MainWindow) -> None:
+    qtbot.waitUntil(lambda: window._view.current_pixmap() is not None, timeout=5000)
+
+
+def _mime_for(*urls: QUrl) -> QMimeData:
+    mime = QMimeData()
+    mime.setUrls(list(urls))
+    return mime
+
+
+def _drop(window: MainWindow, mime: QMimeData) -> QDropEvent:
+    event = QDropEvent(
+        QPointF(10, 10),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    window.dropEvent(event)
+    return event
+
+
+def _drag_enter(window: MainWindow, mime: QMimeData) -> QDragEnterEvent:
+    event = QDragEnterEvent(
+        QPoint(10, 10),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    window.dragEnterEvent(event)
+    return event
+
+
+def test_single_top_bar_replaces_menus_toolbars_and_dock(qtbot: QtBot, window: MainWindow) -> None:
+
+    assert window.findChild(QMenuBar) is None
+    assert window.findChildren(QToolBar) == []
+    assert window.findChildren(QDockWidget) == []
+    assert window._top_bar.isVisible()
+    assert window._checklist.isVisible()
+    assert window._adjustments_panel.isVisible()
+
+
+def test_shortcuts_survive_without_a_menu_bar(qtbot: QtBot, window: MainWindow) -> None:
+
+    shortcuts = {action.shortcut().toString() for action in window.actions()}
+
+    assert QKeySequence(QKeySequence.StandardKey.Open).toString() in shortcuts
+    assert QKeySequence(QKeySequence.StandardKey.SaveAs).toString() in shortcuts
+    assert {"Ctrl+0", "Ctrl+1"} <= shortcuts
+
+
+def test_empty_window_shows_the_drop_zone(qtbot: QtBot, window: MainWindow) -> None:
+
+    assert isinstance(window._canvas_stack.currentWidget(), DropZone)
+    assert window._file_label.text() == "No photo open"
+    assert window._zoom_label.text() == "Zoom —"
+    assert window._checklist.state() is ChecklistState.EMPTY
+    assert not window._adjustments_panel.slider_for("exposure", "ev").isEnabled()
+    analyze = next(b for b in window.findChildren(QPushButton) if b.text() == "Analyze photo")
+    assert not analyze.isEnabled()
+
+
+def test_setting_an_image_switches_to_the_canvas(qtbot: QtBot, window: MainWindow) -> None:
+
+    window.set_image(_image(24, 16))
+    _wait_for_preview(qtbot, window)
+
+    assert window._canvas_stack.currentWidget() is window._view
+    assert window._file_label.text() == "Untitled"
+    assert window._dimensions_label.text() == "24 × 16 px"
+    assert window._file_size_label.text() == ""
+    assert window._checklist.state() is ChecklistState.LOADED
+    assert window._adjustments_panel.slider_for("exposure", "ev").isEnabled()
+    assert window._zoom_label.text().startswith("Zoom ")
+    assert window._zoom_label.text().endswith("%")
+    assert window._top_bar.zoom_text().endswith("%")
+
+
+def test_image_with_a_path_shows_name_and_size(qtbot: QtBot, window: MainWindow) -> None:
+
+    window.set_image(load(_FIXTURE), _FIXTURE)
+
+    assert window._file_label.text() == "01_good.jpg"
+    assert window._file_label.property("role") == "file"
+    assert window._file_size_label.text() != ""
+
+
+def test_missing_source_file_leaves_the_size_blank(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path
+) -> None:
+
+    window.set_image(_image(24, 16), tmp_path / "gone.jpg")
+
+    assert window._file_label.text() == "gone.jpg"
+    assert window._file_size_label.text() == ""
+
+
+def test_preview_feeds_the_histogram(qtbot: QtBot, window: MainWindow) -> None:
+    histogram = window.findChild(HistogramWidget)
+    assert histogram is not None
+    assert not histogram.bins().any()
+
+    window.set_image(_image(24, 16))
+    _wait_for_preview(qtbot, window)
+
+    qtbot.waitUntil(lambda: bool(histogram.bins().any()), timeout=5000)
+
+
+def test_adjust_panel_collapses_to_a_rail_and_back(qtbot: QtBot, window: MainWindow) -> None:
+    assert window._adjust_rail.isHidden()
+
+    window._adjustments_panel.collapse_requested.emit()
+    assert window._adjustments_panel.isHidden()
+    assert window._adjust_rail.isVisible()
+
+    window._adjust_rail.expand_requested.emit()
+    assert window._adjustments_panel.isVisible()
+    assert window._adjust_rail.isHidden()
+
+
+def test_compare_selection_reaches_the_canvas(qtbot: QtBot, window: MainWindow) -> None:
+
+    window._top_bar.compare_selected.emit(CompareMode.SPLIT)
+
+    assert window._view.compare_mode() is CompareMode.SPLIT
+
+
+def test_zoom_buttons_drive_the_canvas(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(2400, 1600))
+    _wait_for_preview(qtbot, window)
+    fitted = window._view.transform_scale()
+
+    window._top_bar.zoom_in_requested.emit()
+
+    assert window._view.transform_scale() > fitted
+    assert window._zoom_label.text() == f"Zoom {round(window._view.transform_scale() * 100)}%"
+
+
+def test_crop_preset_sets_a_centred_crop_on_the_recipe(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(300, 200))
+    square = next(b for b in window.findChildren(QPushButton) if b.text() == "1:1")
+
+    qtbot.mouseClick(square, Qt.MouseButton.LeftButton)
+
+    assert _crop_params(window) == pytest.approx(
+        {"left": 1 / 6, "top": 0.0, "right": 5 / 6, "bottom": 1.0}
+    )
+
+
+def test_crop_preset_is_recomputed_for_a_new_photo(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(300, 200))
+    window._adjustments_panel.crop_preset_selected.emit("1:1")
+    square = next(b for b in window.findChildren(QPushButton) if b.text() == "1:1")
+    qtbot.mouseClick(square, Qt.MouseButton.LeftButton)
+
+    window.set_image(_image(200, 300))
+
+    assert _crop_params(window) == pytest.approx(
+        {"left": 0.0, "top": 1 / 6, "right": 1.0, "bottom": 5 / 6}
+    )
+
+
+def test_crop_preset_without_a_photo_changes_nothing(qtbot: QtBot, window: MainWindow) -> None:
+    before = dict(_crop_params(window))
+
+    window._adjustments_panel.crop_preset_selected.emit("1:1")
+
+    assert _crop_params(window) == before
+
+
+def test_dropping_a_supported_image_loads_it(qtbot: QtBot, window: MainWindow) -> None:
+    mime = _mime_for(QUrl.fromLocalFile(str(_FIXTURE)))
+
+    assert _drag_enter(window, mime).isAccepted()
+    assert _drop(window, mime).isAccepted()
+
+    qtbot.waitUntil(lambda: window.image is not None, timeout=10_000)
+    assert window._file_label.text() == _FIXTURE.name
+
+
+def test_unusable_drops_are_ignored(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[Path] = []
+    monkeypatch.setattr(window, "_start_load", started.append)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("not an image")
+    candidates = [
+        QMimeData(),
+        _mime_for(QUrl.fromLocalFile(str(notes))),
+        _mime_for(QUrl.fromLocalFile(str(tmp_path / "missing.jpg"))),
+        _mime_for(QUrl("https://example.com/photo.jpg")),
+    ]
+
+    for mime in candidates:
+        assert not _drag_enter(window, mime).isAccepted()
+        assert not _drop(window, mime).isAccepted()
+
+    assert started == []
+
+
+def test_drops_are_ignored_while_busy(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[Path] = []
+    monkeypatch.setattr(window, "_start_load", started.append)
+    window._set_busy(True)
+    mime = _mime_for(QUrl.fromLocalFile(str(_FIXTURE)))
+
+    assert not _drag_enter(window, mime).isAccepted()
+    assert not _drop(window, mime).isAccepted()
+    assert started == []
+
+
+def test_export_writes_the_file_and_confirms_with_a_toast(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.set_image(load(_FIXTURE), _FIXTURE)
+    suggested: list[str] = []
+
+    def fake_save_dialog(_parent, _title, path: str, file_filter: str) -> tuple[str, str]:
+        suggested.append(path)
+        # No suffix typed: the window must add the one for the chosen format.
+        return str(tmp_path / "out"), file_filter
+
+    monkeypatch.setattr(ExportDialog, "exec", lambda _self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        ExportDialog,
+        "options",
+        lambda _self: ExportOptions(name="01_good-edited", suffix=".png", quality=80),
+    )
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", fake_save_dialog)
+
+    window.save_image_as()
+
+    qtbot.waitUntil((tmp_path / "out.png").is_file, timeout=10_000)
+    qtbot.waitUntil(lambda: window._toast.text() == "Exported out.png", timeout=5000)
+    assert suggested == [str(_FIXTURE.parent / "01_good-edited.png")]
+    assert window._toast.isVisible()
+
+
+def test_cancelled_export_dialog_saves_nothing(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.set_image(_image(24, 16))
+    saves: list[tuple[Path, int]] = []
+    monkeypatch.setattr(window, "_start_save", lambda path, quality: saves.append((path, quality)))
+    monkeypatch.setattr(ExportDialog, "exec", lambda _self: QDialog.DialogCode.Rejected)
+
+    def fail_save_dialog(*_args: object) -> tuple[str, str]:
+        raise AssertionError("the file dialog must not open after Cancel")
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", fail_save_dialog)
+
+    window.save_image_as()
+
+    assert saves == []
+
+
+def test_cancelled_file_dialog_saves_nothing(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.set_image(_image(24, 16))
+    saves: list[tuple[Path, int]] = []
+    monkeypatch.setattr(window, "_start_save", lambda path, quality: saves.append((path, quality)))
+    monkeypatch.setattr(ExportDialog, "exec", lambda _self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: ("", ""))
+
+    window.save_image_as()
+
+    assert saves == []
+
+
+def test_export_without_a_photo_does_nothing(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    def fail_exec(_self: ExportDialog) -> int:
+        raise AssertionError("the export dialog must not open without a photo")
+
+    monkeypatch.setattr(ExportDialog, "exec", fail_exec)
+
+    window.save_image_as()
+
+
+def test_export_default_name_comes_from_the_source_file(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names: list[str] = []
+
+    def record_exec(dialog: ExportDialog) -> int:
+        names.append(dialog.options().name)
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ExportDialog, "exec", record_exec)
+
+    window.set_image(_image(24, 16))
+    window.save_image_as()
+    window.set_image(_image(24, 16), Path("/photos/lakeside_dusk.jpg"))
+    window.save_image_as()
+
+    assert names == ["photo-edited", "lakeside_dusk-edited"]
