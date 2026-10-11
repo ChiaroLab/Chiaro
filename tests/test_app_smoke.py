@@ -1,7 +1,5 @@
 """Smoke tests for the main application window."""
 
-from __future__ import annotations
-
 from photoai.ui.main_window import MainWindow
 
 

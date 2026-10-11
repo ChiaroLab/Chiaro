@@ -1,7 +1,5 @@
 """Tests for core.registry registration and recipe validation."""
 
-from __future__ import annotations
-
 import numpy as np
 import numpy.typing as npt
 import pytest

@@ -1,7 +1,5 @@
 """Tests for core.recipe models and JSON round-trip."""
 
-from __future__ import annotations
-
 import pytest
 from pydantic import ValidationError
 

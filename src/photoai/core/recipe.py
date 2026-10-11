@@ -1,7 +1,5 @@
 """Editable recipe of non-destructive image operations."""
 
-from __future__ import annotations
-
 from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
@@ -51,6 +49,6 @@ class Recipe(BaseModel):
         return self.model_dump_json()
 
     @classmethod
-    def from_json(cls, data: str) -> Recipe:
+    def from_json(cls, data: str) -> Self:
         """Deserialize from a JSON string."""
         return cls.model_validate_json(data)

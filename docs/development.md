@@ -71,8 +71,8 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 **Shipped in the UI**
 
 - Open / Save As for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
-- Fit-to-window preview (`ui/image_view.py`)
-- Background I/O via `QThreadPool` (`ui/workers.py`)
+- Canvas preview with zoom/pan/before-after (`ui/canvas.py`)
+- Background I/O and preview render via `QThreadPool` (`ui/workers.py`)
 
 **In core, not yet exposed in the UI**
 
