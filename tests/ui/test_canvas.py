@@ -1,7 +1,5 @@
 """pytest-qt tests for Canvas zoom modes and before/after."""
 
-from __future__ import annotations
-
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage, QPixmap, QWheelEvent

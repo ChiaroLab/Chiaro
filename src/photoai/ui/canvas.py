@@ -1,7 +1,5 @@
 """QGraphicsView canvas with zoom, pan, and before/after compare."""
 
-from __future__ import annotations
-
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent, QPixmap, QResizeEvent, QWheelEvent
 from PySide6.QtWidgets import (

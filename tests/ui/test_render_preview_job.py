@@ -1,7 +1,5 @@
 """pytest-qt tests for RenderPreviewJob."""
 
-from __future__ import annotations
-
 import numpy as np
 from PySide6.QtCore import QThreadPool
 from PySide6.QtGui import QPixmap
