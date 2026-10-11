@@ -2,9 +2,8 @@
 
 from pathlib import Path
 
-import numpy as np
 from PySide6.QtCore import Qt, QThreadPool
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
@@ -16,8 +15,8 @@ from PySide6.QtWidgets import (
 
 from photoai.core.image_io import ImageData
 from photoai.log import get_logger
+from photoai.ui.canvas import Canvas
 from photoai.ui.editor_session import EditorSession
-from photoai.ui.image_view import ImageView
 from photoai.ui.panels.adjustments import AdjustmentsPanel
 from photoai.ui.workers import LoadImageJob, SaveImageJob
 
@@ -44,7 +43,7 @@ class MainWindow(QMainWindow):
         self._session.preview_ready.connect(self._on_preview_ready)
         self._session.error.connect(self._on_preview_error)
 
-        self._view = ImageView()
+        self._view = Canvas()
         self.setCentralWidget(self._view)
 
         self._adjustments_panel = AdjustmentsPanel()
@@ -66,15 +65,33 @@ class MainWindow(QMainWindow):
         self._save_action.setEnabled(False)
         self._save_action.triggered.connect(self.save_image_as)
 
-        toolbar = QToolBar("File")
-        toolbar.setMovable(False)
-        toolbar.addAction(self._open_action)
-        toolbar.addAction(self._save_action)
-        self.addToolBar(toolbar)
+        self._fit_action = QAction("Fit to Window", self)
+        self._fit_action.setShortcut(QKeySequence("Ctrl+0"))
+        self._fit_action.triggered.connect(self._view.fit_to_window)
+
+        self._zoom_100_action = QAction("Actual Size", self)
+        self._zoom_100_action.setShortcut(QKeySequence("Ctrl+1"))
+        self._zoom_100_action.triggered.connect(self._view.zoom_100)
+
+        file_toolbar = QToolBar("File")
+        file_toolbar.setMovable(False)
+        file_toolbar.addAction(self._open_action)
+        file_toolbar.addAction(self._save_action)
+        self.addToolBar(file_toolbar)
+
+        view_toolbar = QToolBar("View")
+        view_toolbar.setMovable(False)
+        view_toolbar.addAction(self._fit_action)
+        view_toolbar.addAction(self._zoom_100_action)
+        self.addToolBar(view_toolbar)
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self._open_action)
         file_menu.addAction(self._save_action)
+
+        view_menu = self.menuBar().addMenu("&View")
+        view_menu.addAction(self._fit_action)
+        view_menu.addAction(self._zoom_100_action)
 
     @property
     def session(self) -> EditorSession:
@@ -90,7 +107,6 @@ class MainWindow(QMainWindow):
         """Display image data and enable Save (for tests and workers)."""
         logger.info("set_image shape=%s", data.pixels.shape)
         self._image = data
-        self._view.set_image(data.pixels)
         self._session.set_source(data)
         self._save_action.setEnabled(True)
 
@@ -175,10 +191,10 @@ class MainWindow(QMainWindow):
         logger.error("I/O error: %s", message)
         QMessageBox.critical(self, "Image I/O Error", message)
 
-    def _on_preview_ready(self, pixels: object) -> None:
-        if isinstance(pixels, np.ndarray):
-            logger.info("Updating view from preview shape=%s", pixels.shape)
-            self._view.set_image(pixels)
+    def _on_preview_ready(self, before: object, after: object) -> None:
+        if isinstance(before, QPixmap) and isinstance(after, QPixmap):
+            logger.info("Updating canvas from preview size=%sx%s", after.width(), after.height())
+            self._view.set_images(before, after)
 
     def _on_preview_error(self, message: str) -> None:
         logger.error("Preview error: %s", message)

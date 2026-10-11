@@ -1,10 +1,11 @@
 """Editor session: recipe state, debounce, and preview scheduling."""
 
-import numpy as np
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QPixmap
 
 from photoai.core.image_io import ImageData
 from photoai.core.ops import BUILTIN_OP_NAMES, ensure_ops_registered
+from photoai.core.pipeline import Renderer
 from photoai.core.recipe import Recipe, Step
 from photoai.core.registry import get, validate_recipe
 from photoai.log import get_logger
@@ -27,7 +28,7 @@ def _seeded_recipe() -> Recipe:
 class EditorSession(QObject):
     """Owns the current recipe and schedules debounced preview renders."""
 
-    preview_ready = Signal(object)  # npt.NDArray[np.float32]
+    preview_ready = Signal(object, object)  # before QPixmap, after QPixmap
     recipe_changed = Signal(object)  # Recipe
     error = Signal(str)
 
@@ -36,9 +37,13 @@ class EditorSession(QObject):
         self._pool = pool if pool is not None else QThreadPool.globalInstance()
         self._recipe = _seeded_recipe()
         self._source: ImageData | None = None
+        self._renderer = Renderer()
         self._generation = 0
+        self._render_running = False
+        self._pending_render = False
+        self._clear_next = False
         # Keep strong refs until signals fire — QRunnable autoDelete otherwise
-        # frees the job (and its PreviewSignals) before queued slots run.
+        # frees the job (and its signals) before queued slots run.
         self._inflight: set[RenderPreviewJob] = set()
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
@@ -54,6 +59,7 @@ class EditorSession(QObject):
         """Bind the source image; schedule a preview when non-None."""
         self._source = image
         self._generation += 1
+        self._clear_next = True
         if image is None:
             logger.info("Source cleared (generation=%d)", self._generation)
             return
@@ -108,43 +114,73 @@ class EditorSession(QObject):
         if self._source is None:
             logger.debug("Preview skipped: no source")
             return
+        if self._render_running:
+            self._pending_render = True
+            logger.debug("Preview deferred (job already running)")
+            return
+
         self._generation += 1
         generation = self._generation
-        pixels = np.array(self._source.pixels, dtype=np.float32, copy=True)
-        job = RenderPreviewJob(pixels, self._recipe)
+        clear_first = self._clear_next
+        self._clear_next = False
+        job = RenderPreviewJob(
+            self._source,
+            self._recipe,
+            self._renderer,
+            generation=generation,
+            clear_first=clear_first,
+        )
         self._inflight.add(job)
+        self._render_running = True
         logger.info(
-            "Starting preview job generation=%d inflight=%d shape=%s steps=%d",
+            "Starting preview job generation=%d shape=%s steps=%d clear=%s",
             generation,
-            len(self._inflight),
-            pixels.shape,
+            self._source.pixels.shape,
             len(self._recipe.steps),
+            clear_first,
         )
         job.signals.finished.connect(
-            lambda result, gen=generation, j=job: self._on_preview_finished(result, gen, j)
+            lambda gen, before, after, j=job: self._on_preview_finished(gen, before, after, j)
         )
         job.signals.error.connect(lambda message, j=job: self._on_preview_error(message, j))
         self._pool.start(job)
 
     def _on_preview_finished(
         self,
-        result: object,
         generation: int,
+        before: object,
+        after: object,
         job: RenderPreviewJob,
     ) -> None:
         self._inflight.discard(job)
+        self._render_running = False
+        pending = self._pending_render
+        self._pending_render = False
+
         if generation != self._generation:
             logger.debug(
                 "Discarding stale preview generation=%d current=%d",
                 generation,
                 self._generation,
             )
-            return
-        shape = getattr(result, "shape", None)
-        logger.info("Preview ready generation=%d shape=%s", generation, shape)
-        self.preview_ready.emit(result)
+        elif isinstance(before, QPixmap) and isinstance(after, QPixmap):
+            logger.info(
+                "Preview ready generation=%d size=%sx%s",
+                generation,
+                after.width(),
+                after.height(),
+            )
+            self.preview_ready.emit(before, after)
+
+        if pending:
+            self._render_preview()
 
     def _on_preview_error(self, message: str, job: RenderPreviewJob) -> None:
         self._inflight.discard(job)
+        self._render_running = False
+        pending = self._pending_render
+        self._pending_render = False
         logger.error("Preview job failed: %s", message)
         self.error.emit(message)
+        if pending:
+            self._render_preview()

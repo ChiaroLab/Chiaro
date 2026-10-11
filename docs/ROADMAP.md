@@ -187,7 +187,7 @@ Goal: open a photo, adjust it with sliders, undo, export. No AI yet, but the rec
 - [x] **1.2 Recipe model + op registry (P)** — Pydantic `Param`, `Step`, `Recipe`; registry decorator declaring param ranges.
 - [x] **1.3 Basic ops** — exposure, contrast, highlights, shadows, white balance (temperature/tint), saturation, vibrance, sharpening, rotate/straighten, crop.
 - [x] **1.4 Pipeline** — `render(img, recipe, preview)` with a cached downscaled preview (long edge \~1600 px) and per-step result caching.
-- [ ] **1.5 Canvas** — `QGraphicsView` with fit/100%/zoom-to-cursor, pan, and hold-`\` for before/after.
+- [x] **1.5 Canvas** — `QGraphicsView` with fit/100%/zoom-to-cursor, pan, and hold-`\` for before/after.
 - [ ] **1.6 Adjustments panel** — sliders auto-generated from the registry, double-click to reset, debounced re-render in a worker.
 - [ ] **1.7 History** — undo/redo of recipe states (`Ctrl+Z`/`Ctrl+Shift+Z`).
 - [ ] **1.8 Histogram widget** — live RGB + luminance histogram of the preview.

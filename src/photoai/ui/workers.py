@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
+from PySide6.QtGui import QImage, QPixmap
 
 from photoai.core.image_io import ImageData, load, save
 from photoai.core.pipeline import Renderer
@@ -22,11 +23,30 @@ class WorkerSignals(QObject):
     error = Signal(str)
 
 
-class PreviewSignals(QObject):
+class RenderPreviewSignals(QObject):
     """Signals emitted by preview render workers."""
 
-    finished = Signal(object)  # npt.NDArray[np.float32]
+    finished = Signal(int, object, object)  # generation, before QPixmap, after QPixmap
     error = Signal(str)
+
+
+def pixels_to_pixmap(pixels: npt.NDArray[np.floating]) -> QPixmap:
+    """Convert float32 RGB [0, 1] pixels to a QPixmap."""
+    if pixels.ndim != 3 or pixels.shape[2] != 3:
+        msg = f"Expected HxWx3 RGB array, got shape {pixels.shape}"
+        raise ValueError(msg)
+
+    uint8 = np.ascontiguousarray(np.clip(np.asarray(pixels) * 255.0, 0, 255).astype(np.uint8))
+    height, width, _ = uint8.shape
+    bytes_per_line = 3 * width
+    qimage = QImage(
+        uint8.data,
+        width,
+        height,
+        bytes_per_line,
+        QImage.Format.Format_RGB888,
+    ).copy()
+    return QPixmap.fromImage(qimage)
 
 
 class LoadImageJob(QRunnable):
@@ -79,30 +99,52 @@ class SaveImageJob(QRunnable):
 
 
 class RenderPreviewJob(QRunnable):
-    """Render a recipe preview on a worker thread."""
+    """Render before/after preview pixmaps on a worker thread."""
 
     def __init__(
         self,
-        pixels: npt.NDArray[np.float32],
+        image: ImageData,
         recipe: Recipe,
+        renderer: Renderer,
+        *,
+        generation: int,
+        clear_first: bool = False,
     ) -> None:
         super().__init__()
-        self.pixels = pixels
+        self.image = image
         self.recipe = recipe
-        self.signals = PreviewSignals()
+        self.renderer = renderer
+        self.generation = generation
+        self.clear_first = clear_first
+        self.signals = RenderPreviewSignals()
 
     @Slot()
     def run(self) -> None:
         logger.debug(
-            "RenderPreviewJob start shape=%s steps=%d",
-            self.pixels.shape,
+            "RenderPreviewJob start generation=%d shape=%s steps=%d clear=%s",
+            self.generation,
+            self.image.pixels.shape,
             len(self.recipe.steps),
+            self.clear_first,
         )
         try:
-            out = Renderer().render(self.pixels, self.recipe, preview=True)
-        except Exception as exc:  # noqa: BLE001 — surface any failure to UI
-            logger.exception("RenderPreviewJob failed")
+            if self.clear_first:
+                self.renderer.clear()
+            pixels = self.image.pixels
+            before_pixels = self.renderer.render(pixels, Recipe(), preview=True)
+            after_pixels = self.renderer.render(pixels, self.recipe, preview=True)
+            before = pixels_to_pixmap(before_pixels)
+            after = pixels_to_pixmap(after_pixels)
+        except Exception as exc:  # noqa: BLE001 — surface any render failure to UI
+            logger.exception("RenderPreviewJob failed generation=%d", self.generation)
             self.signals.error.emit(str(exc))
             return
-        logger.debug("RenderPreviewJob done shape=%s", out.shape)
-        self.signals.finished.emit(out)
+        logger.debug(
+            "RenderPreviewJob done generation=%d before=%sx%s after=%sx%s",
+            self.generation,
+            before.width(),
+            before.height(),
+            after.width(),
+            after.height(),
+        )
+        self.signals.finished.emit(self.generation, before, after)

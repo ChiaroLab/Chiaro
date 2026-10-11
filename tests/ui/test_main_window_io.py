@@ -19,7 +19,10 @@ def test_save_disabled_until_image_loaded(qtbot: QtBot) -> None:
     pixels[:, :, 1] = 0.5
     window.set_image(ImageData(pixels=pixels))
 
+    qtbot.waitUntil(lambda: window._view.current_pixmap() is not None, timeout=5000)
+
     assert window.image is not None
     assert window._save_action.isEnabled()
-    assert window._view.pixmap() is not None
-    assert not window._view.pixmap().isNull()
+    pixmap = window._view.current_pixmap()
+    assert pixmap is not None
+    assert not pixmap.isNull()

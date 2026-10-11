@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-import numpy as np
+from PySide6.QtGui import QPixmap
 from pytestqt.qtbot import QtBot
 
 from photoai.core.image_io import load
@@ -18,7 +18,9 @@ def test_set_source_emits_preview_ready(qtbot: QtBot) -> None:
     with qtbot.waitSignal(session.preview_ready, timeout=10_000) as blocker:
         session.set_source(data)
 
-    pixels = blocker.args[0]
-    assert isinstance(pixels, np.ndarray)
-    assert pixels.ndim == 3
-    assert pixels.shape[2] == 3
+    before, after = blocker.args
+    assert isinstance(before, QPixmap)
+    assert isinstance(after, QPixmap)
+    assert not before.isNull()
+    assert not after.isNull()
+    assert before.size() == after.size()

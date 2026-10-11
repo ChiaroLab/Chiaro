@@ -5,7 +5,8 @@ How to install and use Photo AI Editor with the features available today.
 ## What you can do today
 
 - Open a JPEG, PNG, or TIFF image
-- Preview it scaled to fit the window
+- Preview with fit-to-window, 100% zoom, zoom-to-cursor, and pan
+- Hold `\` to compare before/after (identical until edits exist)
 - Save As to JPEG, PNG, or TIFF (with a JPEG quality prompt)
 
 Adjustment controls and the AI Analyze flow are not wired into the UI yet. You
@@ -26,8 +27,8 @@ uv sync
 uv run photoai
 ```
 
-The window title is **Photo AI Editor**. Until you open a file, the center area
-shows “Open an image to begin”.
+The window title is **Photo AI Editor**. Until you open a file, the center
+canvas is empty.
 
 ## Open an image
 
@@ -43,8 +44,16 @@ intended the photo to be shown.
 
 ## Preview
 
-The loaded image is scaled to fit the window while keeping aspect ratio. Resizing
-the window updates the fit. There is no zoom or pan in the current UI.
+After open, a downscaled preview is rendered in the background and shown on the
+canvas (fit-to-window by default).
+
+- **Fit to Window** (toolbar / **View** menu, Ctrl+0 / Cmd+0): scale to fit; resizing
+  the window keeps the fit until you zoom or pan.
+- **Actual Size** (Ctrl+1 / Cmd+1): 100% zoom (one image pixel per screen pixel).
+- **Mouse wheel**: zoom toward the cursor.
+- **Space + drag**: pan when zoomed in.
+- **Hold `\`**: show the before (unedited) preview; release to show the after
+  preview. With no edits yet, before and after look the same.
 
 ## Save As
 
@@ -68,7 +77,11 @@ image is loaded).
 
 ## Keyboard shortcuts
 
-| Action   | Shortcut (Linux / Windows) | Shortcut (macOS) |
-| -------- | -------------------------- | ---------------- |
-| Open…    | Ctrl+O                     | Cmd+O            |
-| Save As… | Ctrl+Shift+S               | Cmd+Shift+S      |
+| Action          | Shortcut (Linux / Windows) | Shortcut (macOS) |
+| --------------- | -------------------------- | ---------------- |
+| Open…           | Ctrl+O                     | Cmd+O            |
+| Save As…        | Ctrl+Shift+S               | Cmd+Shift+S      |
+| Fit to Window   | Ctrl+0                     | Cmd+0            |
+| Actual Size     | Ctrl+1                     | Cmd+1            |
+| Pan             | Space + drag                | Space + drag     |
+| Before / after  | Hold `\`                   | Hold `\`         |
