@@ -1,8 +1,15 @@
 """Simple logging helpers."""
 
-from __future__ import annotations
-
 import logging
+
+from photoai.config import LogLevelName
+
+_LEVEL_BY_NAME: dict[LogLevelName, int] = {
+    "DEBUG": logging.DEBUG,
+    "INFO": logging.INFO,
+    "WARNING": logging.WARNING,
+    "ERROR": logging.ERROR,
+}
 
 
 def get_logger(name: str) -> logging.Logger:
@@ -10,13 +17,14 @@ def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
 
 
-def setup_logging(level: int = logging.INFO) -> None:
+def setup_logging(level: int | LogLevelName = logging.INFO) -> None:
     """Configure root logging once for the app."""
     root = logging.getLogger()
     if root.handlers:
         return
+    resolved = _LEVEL_BY_NAME[level] if isinstance(level, str) else level
     logging.basicConfig(
-        level=level,
+        level=resolved,
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
         datefmt="%H:%M:%S",
     )
