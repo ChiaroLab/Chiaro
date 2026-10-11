@@ -184,9 +184,9 @@ Goal: open a photo, adjust it with sliders, undo, export. No AI yet, but the rec
 **Exit gate:** edit a 24 MP JPEG with no visible slider lag on the preview; export matches the preview; undo/redo works.
 
 - [x] **1.1 Image I/O** — load JPEG/PNG/TIFF to float32 RGB, honor EXIF orientation, save with quality option, keep EXIF on export.
-- [ ] **1.2 Recipe model + op registry (P)** — Pydantic `Param`, `Step`, `Recipe`; registry decorator declaring param ranges.
-- [ ] **1.3 Basic ops** — exposure, contrast, highlights, shadows, white balance (temperature/tint), saturation, vibrance, sharpening, rotate/straighten, crop.
-- [ ] **1.4 Pipeline** — `render(img, recipe, preview)` with a cached downscaled preview (long edge \~1600 px) and per-step result caching.
+- [x] **1.2 Recipe model + op registry (P)** — Pydantic `Param`, `Step`, `Recipe`; registry decorator declaring param ranges.
+- [x] **1.3 Basic ops** — exposure, contrast, highlights, shadows, white balance (temperature/tint), saturation, vibrance, sharpening, rotate/straighten, crop.
+- [x] **1.4 Pipeline** — `render(img, recipe, preview)` with a cached downscaled preview (long edge \~1600 px) and per-step result caching.
 - [ ] **1.5 Canvas** — `QGraphicsView` with fit/100%/zoom-to-cursor, pan, and hold-`\` for before/after.
 - [ ] **1.6 Adjustments panel** — sliders auto-generated from the registry, double-click to reset, debounced re-render in a worker.
 - [ ] **1.7 History** — undo/redo of recipe states (`Ctrl+Z`/`Ctrl+Shift+Z`).
