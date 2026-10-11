@@ -1,10 +1,11 @@
-"""Main application window with Open / Save As."""
+"""Main application window with Open / Save As and adjustments dock."""
 
 from pathlib import Path
 
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
+    QDockWidget,
     QFileDialog,
     QInputDialog,
     QMainWindow,
@@ -13,13 +14,15 @@ from PySide6.QtWidgets import (
 )
 
 from photoai.core.image_io import ImageData
-from photoai.core.pipeline import Renderer
-from photoai.core.recipe import Recipe
+from photoai.log import get_logger
 from photoai.ui.canvas import Canvas
-from photoai.ui.workers import LoadImageJob, RenderPreviewJob, SaveImageJob
+from photoai.ui.editor_session import EditorSession
+from photoai.ui.panels.adjustments import AdjustmentsPanel
+from photoai.ui.workers import LoadImageJob, SaveImageJob
 
 _IMAGE_FILTER = "Images (*.jpg *.jpeg *.png *.tif *.tiff)"
 _SAVE_FILTERS = "JPEG (*.jpg *.jpeg);;PNG (*.png);;TIFF (*.tif *.tiff)"
+logger = get_logger(__name__)
 
 
 class MainWindow(QMainWindow):
@@ -31,15 +34,27 @@ class MainWindow(QMainWindow):
         self.resize(1280, 800)
 
         self._image: ImageData | None = None
-        self._recipe = Recipe()
-        self._renderer = Renderer()
-        self._render_generation = 0
-        self._render_running = False
         self._busy = False
         self._pool = QThreadPool.globalInstance()
+        # Retain I/O jobs until signals fire (same lifetime issue as preview jobs).
+        self._io_jobs: set[LoadImageJob | SaveImageJob] = set()
+
+        self._session = EditorSession(pool=self._pool, parent=self)
+        self._session.preview_ready.connect(self._on_preview_ready)
+        self._session.error.connect(self._on_preview_error)
 
         self._view = Canvas()
         self.setCentralWidget(self._view)
+
+        self._adjustments_panel = AdjustmentsPanel()
+        self._adjustments_panel.param_changed.connect(self._session.set_param)
+        dock = QDockWidget("Adjustments", self)
+        dock.setObjectName("adjustmentsDock")
+        dock.setWidget(self._adjustments_panel)
+        dock.setAllowedAreas(
+            Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
+        )
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
         self._open_action = QAction("Open…", self)
         self._open_action.setShortcut(QKeySequence.StandardKey.Open)
@@ -79,15 +94,21 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self._zoom_100_action)
 
     @property
+    def session(self) -> EditorSession:
+        """Shared editor session (recipe + preview)."""
+        return self._session
+
+    @property
     def image(self) -> ImageData | None:
         """Currently loaded image, if any."""
         return self._image
 
     def set_image(self, data: ImageData) -> None:
         """Display image data and enable Save (for tests and workers)."""
+        logger.info("set_image shape=%s", data.pixels.shape)
         self._image = data
+        self._session.set_source(data)
         self._save_action.setEnabled(True)
-        self._start_preview_render(clear_first=True)
 
     def open_image(self) -> None:
         """Prompt for a path and load it in a worker."""
@@ -135,61 +156,48 @@ class MainWindow(QMainWindow):
         self._start_save(path, quality)
 
     def _start_load(self, path: Path) -> None:
+        logger.info("Starting load path=%s", path)
         self._set_busy(True)
         job = LoadImageJob(path)
-        job.signals.loaded.connect(self._on_loaded)
-        job.signals.error.connect(self._on_io_error)
+        self._io_jobs.add(job)
+        job.signals.loaded.connect(lambda data, j=job: self._on_loaded(data, j))
+        job.signals.error.connect(lambda message, j=job: self._on_io_error(message, j))
         self._pool.start(job)
 
     def _start_save(self, path: Path, quality: int) -> None:
         assert self._image is not None
+        logger.info("Starting save path=%s quality=%d", path, quality)
         self._set_busy(True)
         job = SaveImageJob(path, self._image, quality=quality)
-        job.signals.saved.connect(self._on_saved)
-        job.signals.error.connect(self._on_io_error)
+        self._io_jobs.add(job)
+        job.signals.saved.connect(lambda p, j=job: self._on_saved(p, j))
+        job.signals.error.connect(lambda message, j=job: self._on_io_error(message, j))
         self._pool.start(job)
 
-    def _start_preview_render(self, *, clear_first: bool) -> None:
-        if self._image is None:
-            return
-        if self._render_running:
-            return
-        self._render_generation += 1
-        generation = self._render_generation
-        self._render_running = True
-        job = RenderPreviewJob(
-            self._image,
-            self._recipe,
-            self._renderer,
-            generation=generation,
-            clear_first=clear_first,
-        )
-        job.signals.finished.connect(self._on_preview_finished)
-        job.signals.error.connect(self._on_preview_error)
-        self._pool.start(job)
-
-    def _on_loaded(self, data: object) -> None:
+    def _on_loaded(self, data: object, job: LoadImageJob) -> None:
+        self._io_jobs.discard(job)
         self._set_busy(False)
         if isinstance(data, ImageData):
             self.set_image(data)
 
-    def _on_saved(self, path: object) -> None:
+    def _on_saved(self, path: object, job: SaveImageJob) -> None:
+        self._io_jobs.discard(job)
         self._set_busy(False)
         self.statusBar().showMessage(f"Saved {path}", 5000)
 
-    def _on_io_error(self, message: str) -> None:
+    def _on_io_error(self, message: str, job: LoadImageJob | SaveImageJob) -> None:
+        self._io_jobs.discard(job)
         self._set_busy(False)
+        logger.error("I/O error: %s", message)
         QMessageBox.critical(self, "Image I/O Error", message)
 
-    def _on_preview_finished(self, generation: int, before: object, after: object) -> None:
-        self._render_running = False
-        if generation != self._render_generation:
-            return
+    def _on_preview_ready(self, before: object, after: object) -> None:
         if isinstance(before, QPixmap) and isinstance(after, QPixmap):
+            logger.info("Updating canvas from preview size=%sx%s", after.width(), after.height())
             self._view.set_images(before, after)
 
     def _on_preview_error(self, message: str) -> None:
-        self._render_running = False
+        logger.error("Preview error: %s", message)
         QMessageBox.critical(self, "Preview Error", message)
 
     def _set_busy(self, busy: bool) -> None:
