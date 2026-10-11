@@ -1,7 +1,5 @@
 """Custom exceptions for Photo AI Editor."""
 
-from __future__ import annotations
-
 
 class PhotoAIError(Exception):
     """Base error for the package."""

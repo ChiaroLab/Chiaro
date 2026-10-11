@@ -1,7 +1,5 @@
 """Simple fitted image preview widget."""
 
-from __future__ import annotations
-
 import numpy as np
 import numpy.typing as npt
 from PySide6.QtCore import Qt

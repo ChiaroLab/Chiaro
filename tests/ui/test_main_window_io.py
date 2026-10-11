@@ -1,7 +1,5 @@
 """pytest-qt smoke tests for Open/Save UI wiring."""
 
-from __future__ import annotations
-
 import numpy as np
 from pytestqt.qtbot import QtBot
 

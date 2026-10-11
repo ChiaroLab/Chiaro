@@ -1,12 +1,12 @@
-"""Main application window with Open / Save As."""
-
-from __future__ import annotations
+"""Main application window with Open / Save As and adjustments dock."""
 
 from pathlib import Path
 
-from PySide6.QtCore import QThreadPool
+import numpy as np
+from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
+    QDockWidget,
     QFileDialog,
     QInputDialog,
     QMainWindow,
@@ -15,7 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 from photoai.core.image_io import ImageData
+from photoai.ui.editor_session import EditorSession
 from photoai.ui.image_view import ImageView
+from photoai.ui.panels.adjustments import AdjustmentsPanel
 from photoai.ui.workers import LoadImageJob, SaveImageJob
 
 _IMAGE_FILTER = "Images (*.jpg *.jpeg *.png *.tif *.tiff)"
@@ -34,8 +36,22 @@ class MainWindow(QMainWindow):
         self._busy = False
         self._pool = QThreadPool.globalInstance()
 
+        self._session = EditorSession(pool=self._pool, parent=self)
+        self._session.preview_ready.connect(self._on_preview_ready)
+        self._session.error.connect(self._on_preview_error)
+
         self._view = ImageView()
         self.setCentralWidget(self._view)
+
+        self._adjustments_panel = AdjustmentsPanel()
+        self._adjustments_panel.param_changed.connect(self._session.set_param)
+        dock = QDockWidget("Adjustments", self)
+        dock.setObjectName("adjustmentsDock")
+        dock.setWidget(self._adjustments_panel)
+        dock.setAllowedAreas(
+            Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
+        )
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
         self._open_action = QAction("Open…", self)
         self._open_action.setShortcut(QKeySequence.StandardKey.Open)
@@ -57,6 +73,11 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self._save_action)
 
     @property
+    def session(self) -> EditorSession:
+        """Shared editor session (recipe + preview)."""
+        return self._session
+
+    @property
     def image(self) -> ImageData | None:
         """Currently loaded image, if any."""
         return self._image
@@ -65,6 +86,7 @@ class MainWindow(QMainWindow):
         """Display image data and enable Save (for tests and workers)."""
         self._image = data
         self._view.set_image(data.pixels)
+        self._session.set_source(data)
         self._save_action.setEnabled(True)
 
     def open_image(self) -> None:
@@ -139,6 +161,13 @@ class MainWindow(QMainWindow):
     def _on_io_error(self, message: str) -> None:
         self._set_busy(False)
         QMessageBox.critical(self, "Image I/O Error", message)
+
+    def _on_preview_ready(self, pixels: object) -> None:
+        if isinstance(pixels, np.ndarray):
+            self._view.set_image(pixels)
+
+    def _on_preview_error(self, message: str) -> None:
+        QMessageBox.critical(self, "Preview Error", message)
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy

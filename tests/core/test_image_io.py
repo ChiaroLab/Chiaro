@@ -1,7 +1,5 @@
 """Tests for core.image_io load/save."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import numpy as np

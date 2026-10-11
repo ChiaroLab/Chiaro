@@ -1,7 +1,5 @@
 """Load and save images as float32 RGB with EXIF handling."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 

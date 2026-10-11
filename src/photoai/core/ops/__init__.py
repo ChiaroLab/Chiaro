@@ -41,6 +41,8 @@ _BUILTIN_OPS: Final[tuple[tuple[str, Callable[[], None]], ...]] = (
     ("crop", crop_mod.register),
 )
 
+BUILTIN_OP_NAMES: Final[tuple[str, ...]] = tuple(name for name, _ in _BUILTIN_OPS)
+
 
 def ensure_ops_registered() -> None:
     """Register any missing builtin ops without clearing the registry.
@@ -54,6 +56,7 @@ def ensure_ops_registered() -> None:
 
 
 __all__ = [
+    "BUILTIN_OP_NAMES",
     "OpCatalogEntry",
     "beginner_catalog",
     "contrast",
