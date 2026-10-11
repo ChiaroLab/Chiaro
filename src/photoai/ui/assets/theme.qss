@@ -1,0 +1,219 @@
+/* Warm studio theme. Dollar-brace placeholders are filled from photoai.ui.theme.TOKENS. */
+
+QWidget {
+    color: ${text};
+    font-family: "${font_family}";
+    font-size: 13px;
+}
+
+QMainWindow { background: ${canvas}; }
+QDialog { background: ${panel}; }
+
+QToolTip {
+    background: ${card2};
+    color: ${text};
+    border: 1px solid ${line2};
+    border-radius: 6px;
+    padding: 4px 8px;
+}
+
+/* ---- Regions ---- */
+
+#topBar { background: ${bar}; border-bottom: 1px solid ${line}; }
+#aiChecklist { background: ${panel}; border-right: 1px solid ${line}; }
+#adjustPanel, #adjustRail { background: ${panel}; border-left: 1px solid ${line}; }
+#panelHeader { border-bottom: 1px solid ${line}; }
+#panelFooter { border-top: 1px solid ${line}; }
+#divider { background: ${line2}; }
+
+QStatusBar {
+    background: ${bar};
+    border-top: 1px solid ${line};
+    min-height: 27px;
+    max-height: 27px;
+}
+QStatusBar::item { border: none; }
+QStatusBar QLabel { color: ${text2}; font-size: 12px; padding: 0px 8px; }
+QStatusBar QLabel[role="file"] { color: ${text}; font-weight: 500; }
+
+QGraphicsView { background: ${canvas}; border: none; }
+
+/* ---- Text ---- */
+
+QLabel { background: transparent; }
+QLabel:disabled { color: ${text3}; }
+QLabel[role="hero"] { font-size: 21px; font-weight: 600; }
+QLabel[role="lead"] { color: ${text2}; font-size: 14px; }
+QLabel[role="heading"] { font-size: 16px; font-weight: 600; }
+QLabel[role="title"] { font-size: 14px; font-weight: 600; }
+QLabel[role="strong"] { font-weight: 600; }
+QLabel[role="muted"] { color: ${text2}; }
+QLabel[role="small"] { color: ${text2}; font-size: 12px; }
+QLabel[role="faint"] { color: ${text3}; font-size: 12px; }
+QLabel[role="section"] { color: ${text3}; font-size: 11px; font-weight: 600; }
+QLabel[role="badge"] {
+    background: ${selBg};
+    color: ${selText};
+    border-radius: 4px;
+    padding: 2px 5px;
+    font-size: 10px;
+    font-weight: 700;
+}
+QLabel[role="chip"] {
+    background: ${card2};
+    border-radius: 12px;
+    padding: 0px 9px;
+    min-height: 24px;
+    max-height: 24px;
+    font-size: 12px;
+    font-weight: 500;
+}
+QLabel[role="chip"][tone="muted"] { background: ${card}; color: ${text2}; }
+QLabel[role="pill"] {
+    background: ${card2};
+    border-radius: 5px;
+    padding: 2px 7px;
+    min-width: 32px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QLabel[role="tile"] { background: ${card}; border-radius: 12px; }
+/* A fix that is switched off keeps its place but reads as inactive. */
+QLabel[dim="true"] { color: ${text3}; }
+QLabel[role="badge"][dim="true"] { background: ${card2}; color: ${text3}; }
+
+/* ---- Buttons ----
+   The transparent 2px border reserves room for the focus ring, so focus never
+   shifts the layout. Buttons use Qt.TabFocus, so the ring is keyboard-only. */
+
+QPushButton, QToolButton {
+    background: transparent;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    padding: 0px 10px;
+    font-weight: 500;
+}
+QPushButton:focus, QToolButton:focus { border-color: ${ring}; }
+QPushButton:disabled, QToolButton:disabled { color: ${text3}; }
+
+QPushButton[variant="ghost"]:hover, QToolButton[variant="icon"]:hover { background: ${hover}; }
+QToolButton[variant="icon"] { padding: 0px; }
+
+QPushButton[variant="primary"] {
+    background: ${accent};
+    color: ${onAccent};
+    font-weight: 600;
+}
+QPushButton[variant="primary"]:disabled { background: ${card2}; color: ${text3}; }
+QPushButton[variant="primary"][size="large"] { font-size: 14px; }
+
+QPushButton[variant="outline"] { border: 1px solid ${line2}; }
+QPushButton[variant="outline"]:hover { background: ${hover}; }
+QPushButton[variant="outline"]:focus { border: 2px solid ${ring}; }
+
+QPushButton[variant="link"] {
+    border-radius: 2px;
+    padding: 0px;
+    color: ${text2};
+    font-size: 12px;
+    text-decoration: underline;
+}
+QPushButton[variant="link"]:hover { color: ${text}; }
+
+QPushButton[variant="disclosure"] {
+    padding: 2px 4px;
+    color: ${text2};
+    font-size: 12px;
+    text-align: left;
+}
+QPushButton[variant="disclosure"]:hover { background: ${hover}; color: ${text}; }
+
+/* Stock dialogs (message boxes) have no variant; give their buttons an outline. */
+QMessageBox QPushButton, QDialogButtonBox QPushButton {
+    border: 1px solid ${line2};
+    min-height: 30px;
+    min-width: 64px;
+}
+QMessageBox QPushButton:hover, QDialogButtonBox QPushButton:hover { background: ${hover}; }
+
+/* ---- Segmented control ---- */
+
+#segmented { background: ${card}; border-radius: 8px; }
+#segmented[flat="true"] { background: transparent; }
+#segmented QPushButton {
+    border-radius: 6px;
+    padding: 0px 11px;
+    color: ${text2};
+    font-size: 12px;
+    font-weight: 600;
+}
+#segmented QPushButton:checked { background: ${selBg}; color: ${selText}; }
+#segmented QPushButton:disabled { color: ${text3}; }
+
+/* ---- Progress ---- */
+
+QProgressBar {
+    background: ${track};
+    border: none;
+    border-radius: 2px;
+    min-height: 4px;
+    max-height: 4px;
+}
+QProgressBar::chunk { background: ${accent}; border-radius: 2px; }
+
+/* ---- Scrolling ---- */
+
+QScrollArea { background: transparent; border: none; }
+QScrollArea > QWidget > QWidget { background: transparent; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 0px; }
+QScrollBar::handle:vertical {
+    background: ${line2};
+    border-radius: 3px;
+    min-height: 28px;
+    margin: 2px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 0px; }
+QScrollBar::handle:horizontal {
+    background: ${line2};
+    border-radius: 3px;
+    min-width: 28px;
+    margin: 2px;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+
+/* ---- AI checklist ---- */
+
+#fixRow { border-radius: 8px; }
+#fixRow[selected="true"] { background: ${card}; }
+#fineTune { background: ${card2}; border-radius: 8px; }
+#fineTune QLabel[role="pill"] { background: ${card}; }
+#skeleton { background: ${skel}; border-radius: 4px; }
+#skeletonCircle { border: 1px solid ${line2}; border-radius: 13px; }
+#connector { background: ${line2}; }
+
+/* ---- Export dialog ---- */
+
+#fieldFrame { background: ${card}; border: 1px solid ${line2}; border-radius: 8px; }
+#fieldFrame QLineEdit {
+    background: transparent;
+    border: none;
+    selection-background-color: ${selBg};
+    selection-color: ${text};
+}
+#formatCard {
+    background: ${card};
+    border: 1px solid ${line};
+    border-radius: 8px;
+    padding: 0px;
+}
+#formatCard:checked { background: ${selBg}; border: 2px solid ${accent}; }
+#formatCard:focus { border: 2px solid ${ring}; }
+#formatCard QLabel[selected="true"] { color: ${selText}; }
+
+/* ---- Toast ---- */
+
+#toast { background: ${panel}; border: 1px solid ${line2}; border-radius: 8px; }
+#toast QLabel { font-weight: 500; }

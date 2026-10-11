@@ -1,4 +1,4 @@
-"""Custom exceptions for Photo AI Editor."""
+"""Custom exceptions for Chiaro."""
 
 
 class PhotoAIError(Exception):

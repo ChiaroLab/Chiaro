@@ -1,6 +1,6 @@
-# Photo AI Editor
-Desktop photo editor (Python 3.12, PySide6). An AI advisor diagnoses photos
-and proposes an editable recipe of non-destructive fixes.
+# Chiaro
+Desktop photo editor built in Python. An AI advisor diagnoses a photo and proposes an
+editable recipe of non-destructive fixes.
 
 ## Commands
 - Run: `uv run photoai`

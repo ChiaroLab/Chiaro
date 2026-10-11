@@ -1,4 +1,4 @@
-# Developer overrides for Photo AI Editor.
+# Developer overrides for Chiaro.
 # Copy to photoai.toml in the process working directory (gitignored), or set
 # PHOTOAI_CONFIG=/path/to/file.toml
 #

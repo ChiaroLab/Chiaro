@@ -1,11 +1,18 @@
-# AI Photo Editor
+<p align="center">
+  <img src="imgs/logo.png" alt="Chiaro logo" width="200">
+</p>
 
-Desktop photo editor (Python / PySide6). The long-term goal is an AI advisor that
-diagnoses a photo and proposes an editable recipe of non-destructive fixes. Today
-the app is an early MVP focused on image open, preview, and save.
+# Chiaro
 
-**Status:** you can open JPEG/PNG/TIFF files, preview them fit-to-window, and Save
-As. Adjustment sliders and the Analyze flow are not in the UI yet.
+Chiaro is a desktop photo editor built in Python. Open a photo and Chiaro analyzes
+it with a lightweight neural network trained to spot common problems: underexposure,
+color casts, low contrast, noise, blur and tilted horizons. It then proposes a set
+of non-destructive fixes, each explained in plain language, with its own on/off
+switch and strength slider. The AI suggests; you stay in control. Everything runs
+locally, so your photos never leave your computer.
+
+**Status:** early MVP. You can open JPEG/PNG/TIFF files, preview them fit-to-window,
+adjust them with sliders, and export. The AI Analyze flow is not in the UI yet.
 
 ## Requirements
 

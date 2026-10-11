@@ -1,6 +1,6 @@
 # Development guide
 
-Setup and conventions for working on Photo AI Editor.
+Setup and conventions for working on Chiaro.
 
 ## Prerequisites
 
@@ -70,7 +70,7 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 
 **Shipped in the UI**
 
-- Open / Save As for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
+- Open / Export for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
 - Canvas preview with zoom/pan/before-after (`ui/canvas.py`)
 - Background I/O and preview render via `QThreadPool` (`ui/workers.py`)
 

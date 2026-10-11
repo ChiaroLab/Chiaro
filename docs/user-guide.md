@@ -1,16 +1,18 @@
 # User guide
 
-How to install and use Photo AI Editor with the features available today.
+How to install and use Chiaro with the features available today.
 
 ## What you can do today
 
 - Open a JPEG, PNG, or TIFF image
 - Preview with fit-to-window, 100% zoom, zoom-to-cursor, and pan
-- Hold `\` to compare before/after (identical until edits exist)
-- Save As to JPEG, PNG, or TIFF (with a JPEG quality prompt)
+- Adjust light, color, detail and geometry with sliders, and crop to a preset
+- Compare before and after, side by side or by holding `\`
+- Export to JPEG, PNG, or TIFF (with a JPEG quality slider)
 
-Adjustment controls and the AI Analyze flow are not wired into the UI yet. You
-can still open and re-save images without editing them.
+The AI checklist on the left is shown, but **Analyze photo** is not available
+yet. Export writes the original image: slider edits are previewed but not yet
+saved to the file.
 
 ## Requirements
 
@@ -27,14 +29,15 @@ uv sync
 uv run photoai
 ```
 
-The window title is **Photo AI Editor**. Until you open a file, the center
-canvas is empty.
+The window title is **Chiaro**. Until you open a file, the center
+canvas shows a drop zone.
 
 ## Open an image
 
-1. Choose **File → Open…** or use the Open toolbar button.
+1. Click **Open** in the top bar, click the drop zone, or drag a photo onto the
+   window.
 2. Pick a JPEG (`.jpg` / `.jpeg`), PNG (`.png`), or TIFF (`.tif` / `.tiff`).
-3. The image loads in the background; Open and Save As stay disabled until loading
+3. The image loads in the background; Open and Export stay disabled until loading
    finishes.
 
 EXIF orientation is applied on load so the preview matches how the camera
@@ -47,22 +50,28 @@ intended the photo to be shown.
 After open, a downscaled preview is rendered in the background and shown on the
 canvas (fit-to-window by default).
 
-- **Fit to Window** (toolbar / **View** menu, Ctrl+0 / Cmd+0): scale to fit; resizing
-  the window keeps the fit until you zoom or pan.
-- **Actual Size** (Ctrl+1 / Cmd+1): 100% zoom (one image pixel per screen pixel).
+- **Fit** (top bar, Ctrl+0 / Cmd+0): scale to fit; resizing the window keeps the
+  fit until you zoom or pan.
+- **100%** (top bar, Ctrl+1 / Cmd+1): one image pixel per screen pixel.
+- **− / +** (top bar): step through 25%, 50%, 100%, 200% and 400%.
 - **Mouse wheel**: zoom toward the cursor.
 - **Space + drag**: pan when zoomed in.
+- **Before / After / Split** (top bar): show the unedited preview, the edited
+  one, or both with a divider you can drag.
 - **Hold `\`**: show the before (unedited) preview; release to show the after
   preview. With no edits yet, before and after look the same.
 
-## Save As
+## Export
 
-1. Choose **File → Save As…** or use the Save As toolbar button (enabled after a
-   successful open).
-2. Choose JPEG, PNG, or TIFF and a destination path.
-3. For JPEG, enter a quality from 1–100 (default 95).
-4. Saving runs in the background. On success, the status bar shows the saved path
-   briefly.
+1. Click **Export** in the top bar (enabled after a successful open).
+2. Enter a file name and choose JPEG, PNG, or TIFF.
+3. For JPEG, set the quality from 10–100 (default 95).
+4. Click **Export** and pick the destination folder.
+5. Saving runs in the background. On success, a short confirmation appears at the
+   bottom of the window.
+
+The Size and Keep metadata options are shown but not available yet: the photo is
+exported at its original size.
 
 EXIF and ICC profile data are preserved when the original image provided them.
 
@@ -70,9 +79,9 @@ EXIF and ICC profile data are preserved when the original image provided them.
 
 ## Busy state and errors
 
-While a load or save is in progress, Open and Save As are disabled so you cannot
+While a load or save is in progress, Open and Export are disabled so you cannot
 start a second I/O job. If loading or saving fails, an **Image I/O Error** dialog
-shows the message; toolbar actions become available again (Save As only if an
+shows the message; the top bar buttons become available again (Export only if an
 image is loaded).
 
 ## Keyboard shortcuts
@@ -80,7 +89,7 @@ image is loaded).
 | Action          | Shortcut (Linux / Windows) | Shortcut (macOS) |
 | --------------- | -------------------------- | ---------------- |
 | Open…           | Ctrl+O                     | Cmd+O            |
-| Save As…        | Ctrl+Shift+S               | Cmd+Shift+S      |
+| Export…         | Ctrl+Shift+S               | Cmd+Shift+S      |
 | Fit to Window   | Ctrl+0                     | Cmd+0            |
 | Actual Size     | Ctrl+1                     | Cmd+1            |
 | Pan             | Space + drag                | Space + drag     |
