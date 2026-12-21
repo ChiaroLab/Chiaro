@@ -193,6 +193,8 @@ class LabeledSlider(QWidget):
     """A param slider with its label on the left and a value pill on the right."""
 
     value_changed = Signal(float)
+    drag_started = Signal()
+    drag_finished = Signal()
 
     def __init__(
         self,
@@ -230,6 +232,8 @@ class LabeledSlider(QWidget):
         layout.addWidget(self._slider)
 
         self._slider.valueChanged.connect(self._on_ticks_changed)
+        self._slider.sliderPressed.connect(self.drag_started)
+        self._slider.sliderReleased.connect(self.drag_finished)
 
     @property
     def slider(self) -> ParamSlider:

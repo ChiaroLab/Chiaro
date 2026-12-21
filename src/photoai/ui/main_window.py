@@ -1,5 +1,6 @@
 """Main application window: top bar, AI checklist, canvas, Adjust panel and status bar."""
 
+import math
 from pathlib import Path
 from typing import Final
 
@@ -47,6 +48,8 @@ _SAVE_FILTER_BY_SUFFIX: Final = {
     ".tif": "TIFF (*.tif *.tiff)",
 }
 _CROP_OP: Final = "crop"
+# Crop params are recomputed floats; this is far below one pixel on any photo.
+_CROP_MATCH_TOLERANCE: Final = 1e-6
 _NO_PHOTO_TEXT: Final = "No photo open"
 _UNTITLED: Final = "Untitled"
 logger = get_logger(__name__)
@@ -85,6 +88,8 @@ class MainWindow(QMainWindow):
             export_action=self._save_action,
             fit_action=self._fit_action,
             zoom_100_action=self._zoom_100_action,
+            undo_action=self._undo_action,
+            redo_action=self._redo_action,
         )
         central = self._build_body()
         self._build_status_bar()
@@ -116,6 +121,8 @@ class MainWindow(QMainWindow):
         preset = self._adjustments_panel.crop_preset()
         if preset != DEFAULT_CROP_PRESET:
             self._apply_crop_preset(preset)
+        # Undo must not cross photos, nor undo the preset recompute above.
+        self._session.reset_history()
         self._save_action.setEnabled(True)
         self._set_photo_loaded(True)
 
@@ -174,9 +181,28 @@ class MainWindow(QMainWindow):
         self._zoom_100_action.setShortcut(QKeySequence("Ctrl+1"))
         self._zoom_100_action.triggered.connect(self._view.zoom_100)
 
+        self._undo_action = QAction("Undo", self)
+        self._undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        self._undo_action.setEnabled(False)
+        self._undo_action.triggered.connect(self._undo)
+
+        self._redo_action = QAction("Redo", self)
+        # Windows' standard Redo is Ctrl+Y; Ctrl+Shift+Z works everywhere.
+        redo_keys = [QKeySequence("Ctrl+Shift+Z"), QKeySequence(QKeySequence.StandardKey.Redo)]
+        self._redo_action.setShortcuts(list(dict.fromkeys(redo_keys)))
+        self._redo_action.setEnabled(False)
+        self._redo_action.triggered.connect(self._redo)
+
         # Without a menu bar, shortcuts only fire for actions owned by the window.
         self.addActions(
-            [self._open_action, self._save_action, self._fit_action, self._zoom_100_action]
+            [
+                self._open_action,
+                self._save_action,
+                self._fit_action,
+                self._zoom_100_action,
+                self._undo_action,
+                self._redo_action,
+            ]
         )
 
     def _build_body(self) -> QWidget:
@@ -219,7 +245,12 @@ class MainWindow(QMainWindow):
         self._session.preview_ready.connect(self._on_preview_ready)
         self._session.error.connect(self._on_preview_error)
 
+        self._session.recipe_changed.connect(self._adjustments_panel.show_recipe)
+        self._session.history_changed.connect(self._on_history_changed)
+
         self._adjustments_panel.param_changed.connect(self._session.set_param)
+        self._adjustments_panel.edit_started.connect(self._session.begin_edit)
+        self._adjustments_panel.edit_finished.connect(self._session.end_edit)
         self._adjustments_panel.crop_preset_selected.connect(self._apply_crop_preset)
         self._adjustments_panel.collapse_requested.connect(lambda: self._set_adjust_collapsed(True))
         self._adjust_rail.expand_requested.connect(lambda: self._set_adjust_collapsed(False))
@@ -271,9 +302,39 @@ class MainWindow(QMainWindow):
             return
         height, width = self._image.pixels.shape[:2]
         crop = centered_crop(width, height, CROP_PRESETS[preset])
-        # The four updates share one debounced render.
-        for name, value in crop.items():
-            self._session.set_param(_CROP_OP, name, value)
+        # The four updates share one debounced render and one undo step.
+        with self._session.edit_group():
+            for name, value in crop.items():
+                self._session.set_param(_CROP_OP, name, value)
+
+    def _undo(self) -> None:
+        self._session.undo()
+        self._show_crop_preset_of_recipe()
+
+    def _redo(self) -> None:
+        self._session.redo()
+        self._show_crop_preset_of_recipe()
+
+    def _show_crop_preset_of_recipe(self) -> None:
+        """Select the preset whose rectangle the restored crop params match, else the default."""
+        selected = DEFAULT_CROP_PRESET
+        if self._image is not None:
+            height, width = self._image.pixels.shape[:2]
+            restored = next(s.params for s in self._session.recipe.steps if s.op == _CROP_OP)
+            for key, aspect in CROP_PRESETS.items():
+                expected = centered_crop(width, height, aspect)
+                if all(
+                    math.isclose(restored[name], value, abs_tol=_CROP_MATCH_TOLERANCE)
+                    for name, value in expected.items()
+                ):
+                    selected = key
+                    break
+        self._adjustments_panel.show_crop_preset(selected)
+
+    def _on_history_changed(self, can_undo: bool, can_redo: bool) -> None:
+        photo_open = self._image is not None
+        self._undo_action.setEnabled(photo_open and can_undo)
+        self._redo_action.setEnabled(photo_open and can_redo)
 
     def _set_adjust_collapsed(self, collapsed: bool) -> None:
         self._adjustments_panel.setVisible(not collapsed)
