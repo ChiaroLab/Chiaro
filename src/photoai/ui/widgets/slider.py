@@ -115,12 +115,19 @@ class ParamSlider(QSlider):
             painter.setOpacity(_DISABLED_OPACITY)
 
         centre_y = self.height() / 2
+        x_value = self._x_for(self.value())
+        self._paint_track(painter, centre_y, x_value)
+        # A notch at the minimum would only clutter the track's end.
+        if self._default_ticks > self.minimum():
+            self._paint_default_notch(painter, centre_y)
+        self._paint_thumb(painter, QPointF(x_value, centre_y))
+
+    def _paint_track(self, painter: QPainter, centre_y: float, x_value: float) -> None:
         track_top = centre_y - _TRACK_HEIGHT / 2
         radius = _TRACK_HEIGHT / 2
         painter.setBrush(qcolor("track"))
         painter.drawRoundedRect(QRectF(0, track_top, self.width(), _TRACK_HEIGHT), radius, radius)
 
-        x_value = self._x_for(self.value())
         x_origin = 0.0 if self._origin_ticks is None else self._x_for(self._origin_ticks)
         painter.setBrush(qcolor("fill"))
         painter.drawRoundedRect(
@@ -129,23 +136,22 @@ class ParamSlider(QSlider):
             radius,
         )
 
-        # A notch at the minimum would only clutter the track's end.
-        if self._default_ticks > self.minimum():
-            notch = qcolor("text3")
-            notch.setAlphaF(_NOTCH_ALPHA)
-            painter.setBrush(notch)
-            painter.drawRoundedRect(
-                QRectF(
-                    self._x_for(self._default_ticks) - _NOTCH_WIDTH / 2,
-                    centre_y - _NOTCH_HEIGHT / 2,
-                    _NOTCH_WIDTH,
-                    _NOTCH_HEIGHT,
-                ),
-                1,
-                1,
-            )
+    def _paint_default_notch(self, painter: QPainter, centre_y: float) -> None:
+        notch = qcolor("text3")
+        notch.setAlphaF(_NOTCH_ALPHA)
+        painter.setBrush(notch)
+        painter.drawRoundedRect(
+            QRectF(
+                self._x_for(self._default_ticks) - _NOTCH_WIDTH / 2,
+                centre_y - _NOTCH_HEIGHT / 2,
+                _NOTCH_WIDTH,
+                _NOTCH_HEIGHT,
+            ),
+            1,
+            1,
+        )
 
-        centre = QPointF(x_value, centre_y)
+    def _paint_thumb(self, painter: QPainter, centre: QPointF) -> None:
         focused = self.hasFocus()
         painter.setBrush(qcolor("ring") if focused else qcolor("thumbEdge"))
         painter.drawEllipse(centre, _HEIGHT / 2, _HEIGHT / 2)

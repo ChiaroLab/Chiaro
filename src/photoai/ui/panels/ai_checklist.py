@@ -284,28 +284,8 @@ class AiChecklistPanel(QFrame):
         self._problem_texts: list[str] = []
         self._selected: int | None = None
 
-        self._count_label = make_label("", "small")
-        self._count_fraction = make_label("", "strong")
-        self._count_bar = QProgressBar()
-        self._count_bar.setTextVisible(False)
-        self._count_block = QWidget()
-
-        self._analyze_circle = CheckToggle(_CIRCLE_SIZE, _CIRCLE_SIZE / 2, 1)
-        self._analyze_circle.set_display_only()
-        self._analyze_button = make_button(
-            "Analyze photo",
-            "primary",
-            height=44,
-            icon=icon("sparkle", qcolor("onAccent"), 18),
-            icon_size=18,
-        )
-        self._analyze_button.setProperty("size", "large")
-        self._progress_bar = QProgressBar()
-        self._progress_bar.setTextVisible(False)
-        self._progress_step = make_label("", "small")
-        self._summary = make_label("", "muted", wrap=True)
-        self._problems = QWidget()
-        self._problems_layout = FlowLayout(self._problems)
+        self._init_count_widgets()
+        self._init_analyze_widgets()
         self._state_blocks = self._build_state_blocks()
 
         self._rows_layout = QVBoxLayout()
@@ -324,6 +304,31 @@ class AiChecklistPanel(QFrame):
         root.addWidget(self._footer)
 
         self._refresh_state()
+
+    def _init_count_widgets(self) -> None:
+        self._count_label = make_label("", "small")
+        self._count_fraction = make_label("", "strong")
+        self._count_bar = QProgressBar()
+        self._count_bar.setTextVisible(False)
+        self._count_block = QWidget()
+
+    def _init_analyze_widgets(self) -> None:
+        self._analyze_circle = CheckToggle(_CIRCLE_SIZE, _CIRCLE_SIZE / 2, 1)
+        self._analyze_circle.set_display_only()
+        self._analyze_button = make_button(
+            "Analyze photo",
+            "primary",
+            height=44,
+            icon=icon("sparkle", qcolor("onAccent"), 18),
+            icon_size=18,
+        )
+        self._analyze_button.setProperty("size", "large")
+        self._progress_bar = QProgressBar()
+        self._progress_bar.setTextVisible(False)
+        self._progress_step = make_label("", "small")
+        self._summary = make_label("", "muted", wrap=True)
+        self._problems = QWidget()
+        self._problems_layout = FlowLayout(self._problems)
 
     def state(self) -> ChecklistState:
         """Return the state currently shown."""
