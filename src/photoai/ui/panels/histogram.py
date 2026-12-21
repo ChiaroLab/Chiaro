@@ -1,5 +1,6 @@
-"""RGB histogram of the preview image."""
+"""RGB and luminance histogram of the preview image."""
 
+from enum import StrEnum
 from typing import Final
 
 import numpy as np
@@ -20,10 +21,21 @@ _BAR_GAP: Final = 1.0
 _MIN_BAR_FRACTION: Final = 0.02
 _CHANNEL_OPACITY: Final = 0.62
 _CHANNEL_COLORS: Final = (QColor("#ff5a4f"), QColor("#3fcf6a"), QColor("#4f8cff"))
+_LUMA_COLOR: Final = QColor("#b4b8c0")
+_LUMA_OPACITY: Final = 0.5
+_LUMA_ROW: Final = 3
+
+
+class HistogramMode(StrEnum):
+    """Which series the histogram draws."""
+
+    RGB = "rgb"
+    LUMA = "luma"
+    BOTH = "both"
 
 
 def compute_histogram(image: QImage, bins: int = HISTOGRAM_BINS) -> npt.NDArray[np.float64]:
-    """Return R, G, B bin heights for ``image``; a null image gives all zeros."""
+    """Return R, G, B, luma bin heights for ``image``; a null image gives all zeros."""
     if image.isNull():
         return histogram_bins(np.empty((0, 3), dtype=np.uint8), bins)
 
@@ -35,16 +47,26 @@ def compute_histogram(image: QImage, bins: int = HISTOGRAM_BINS) -> npt.NDArray[
 
 
 class HistogramWidget(QWidget):
-    """Card showing overlapping red, green and blue histograms."""
+    """Card showing overlapping red, green and blue histograms and/or the luma histogram."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedHeight(_HEIGHT)
-        self._bins = np.zeros((3, HISTOGRAM_BINS), dtype=np.float64)
+        self._bins = np.zeros((4, HISTOGRAM_BINS), dtype=np.float64)
+        self._mode = HistogramMode.RGB
 
     def bins(self) -> npt.NDArray[np.float64]:
-        """Bin heights currently drawn, shape ``(3, HISTOGRAM_BINS)``."""
+        """Bin heights (R, G, B, luma), shape ``(4, HISTOGRAM_BINS)``."""
         return self._bins
+
+    def mode(self) -> HistogramMode:
+        """Series currently drawn."""
+        return self._mode
+
+    def set_mode(self, mode: HistogramMode) -> None:
+        """Choose which series to draw and repaint."""
+        self._mode = mode
+        self.update()
 
     def set_pixmap(self, pixmap: QPixmap | None) -> None:
         """Recompute the histogram from ``pixmap``; None or a null pixmap clears it."""
@@ -73,15 +95,22 @@ class HistogramWidget(QWidget):
         if not self._bins.any():
             return
         plot = QRectF(self.rect()).adjusted(8, 10, -8, -6)
-        bar_width = (plot.width() - _BAR_GAP * (HISTOGRAM_BINS - 1)) / HISTOGRAM_BINS
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setOpacity(_CHANNEL_OPACITY)
-        # Screen blending makes overlapping channels add up towards white.
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        for color, heights in zip(_CHANNEL_COLORS, self._bins, strict=True):
-            painter.setBrush(color)
-            for index, height in enumerate(heights):
-                bar_height = max(_MIN_BAR_FRACTION, float(height)) * plot.height()
-                x = plot.left() + index * (bar_width + _BAR_GAP)
-                painter.drawRect(QRectF(x, plot.bottom() - bar_height, bar_width, bar_height))
+        if self._mode is not HistogramMode.RGB:
+            painter.setOpacity(_LUMA_OPACITY)
+            self._draw_series(painter, plot, _LUMA_COLOR, _LUMA_ROW)
+        if self._mode is not HistogramMode.LUMA:
+            painter.setOpacity(_CHANNEL_OPACITY)
+            # Screen blending makes overlapping channels add up towards white.
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+            for row, color in enumerate(_CHANNEL_COLORS):
+                self._draw_series(painter, plot, color, row)
+
+    def _draw_series(self, painter: QPainter, plot: QRectF, color: QColor, row: int) -> None:
+        bar_width = (plot.width() - _BAR_GAP * (HISTOGRAM_BINS - 1)) / HISTOGRAM_BINS
+        painter.setBrush(color)
+        for index, height in enumerate(self._bins[row]):
+            bar_height = max(_MIN_BAR_FRACTION, float(height)) * plot.height()
+            x = plot.left() + index * (bar_width + _BAR_GAP)
+            painter.drawRect(QRectF(x, plot.bottom() - bar_height, bar_width, bar_height))

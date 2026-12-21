@@ -8,6 +8,7 @@ from pytestqt.qtbot import QtBot
 from photoai.core.ops import beginner_catalog
 from photoai.core.registry import get
 from photoai.ui.panels.adjustments import PANEL_WIDTH, RAIL_WIDTH, AdjustmentsPanel, AdjustRail
+from photoai.ui.panels.histogram import HistogramMode, HistogramWidget
 
 
 def _reset_buttons(panel: AdjustmentsPanel) -> list[QPushButton]:
@@ -137,3 +138,16 @@ def test_rail_expand_button_emits(qtbot: QtBot) -> None:
     with qtbot.waitSignal(rail.expand_requested):
         expand.click()
     assert not rail.grab().isNull()
+
+
+@pytest.mark.parametrize("label", ["Luma", "Both", "RGB"])
+def test_histogram_toggle_sets_the_widget_mode(qtbot: QtBot, label: str) -> None:
+    panel = AdjustmentsPanel()
+    qtbot.addWidget(panel)
+    histogram = panel.findChild(HistogramWidget)
+    button = next(b for b in panel.findChildren(QPushButton) if b.text() == label)
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    assert histogram is not None
+    assert histogram.mode() is HistogramMode(label.lower())

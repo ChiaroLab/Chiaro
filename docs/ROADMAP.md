@@ -190,7 +190,7 @@ Goal: open a photo, adjust it with sliders, undo, export. No AI yet, but the rec
 - [x] **1.5 Canvas** — `QGraphicsView` with fit/100%/zoom-to-cursor, pan, and hold-`\` for before/after.
 - [x] **1.6 Adjustments panel** — sliders auto-generated from the registry, double-click to reset, debounced re-render in a worker.
 - [x] **1.7 History** — undo/redo of recipe states (`Ctrl+Z`/`Ctrl+Shift+Z`).
-- [ ] **1.8 Histogram widget** — live RGB + luminance histogram of the preview.
+- [x] **1.8 Histogram widget** — live RGB + luminance histogram of the preview.
 - [ ] **1.9 Save/load edits** — store the recipe as a JSON sidecar (`photo.jpg.photoai.json`).
 
 ```

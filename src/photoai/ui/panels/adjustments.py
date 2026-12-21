@@ -18,7 +18,7 @@ from photoai.core.recipe import Recipe
 from photoai.core.registry import get
 from photoai.ui.crop_presets import CROP_PRESETS, DEFAULT_CROP_PRESET
 from photoai.ui.icons import icon
-from photoai.ui.panels.histogram import HistogramWidget
+from photoai.ui.panels.histogram import HistogramMode, HistogramWidget
 from photoai.ui.theme import qcolor
 from photoai.ui.widgets.buttons import make_button, make_icon_button
 from photoai.ui.widgets.labels import make_icon_label, make_label, make_section_label
@@ -28,6 +28,11 @@ from photoai.ui.widgets.slider import LabeledSlider, ParamSlider, format_for_par
 PANEL_WIDTH: Final = 300
 RAIL_WIDTH: Final = 48
 _HEADER_HEIGHT: Final = 46
+_HISTOGRAM_MODE_LABELS: Final = {
+    HistogramMode.RGB: "RGB",
+    HistogramMode.LUMA: "Luma",
+    HistogramMode.BOTH: "Both",
+}
 # Crop is driven by the aspect presets, not by its four raw params.
 _CROP_OP: Final = "crop"
 
@@ -174,8 +179,17 @@ class AdjustmentsPanel(QFrame):
         hint.addWidget(make_icon_label("info", qcolor("text3"), 14, 1.7))
         hint.addWidget(make_label("Double-click any slider to reset it.", "faint"), 1)
 
+        mode = SegmentedControl(
+            [(m.value, label) for m, label in _HISTOGRAM_MODE_LABELS.items()],
+            equal_width=True,
+            button_height=24,
+        )
+        mode.set_current(self._histogram.mode().value)
+        mode.selected.connect(lambda key: self._histogram.set_mode(HistogramMode(key)))
+
         block = QVBoxLayout()
         block.setSpacing(8)
+        block.addWidget(mode)
         block.addWidget(self._histogram)
         block.addLayout(hint)
         return block
