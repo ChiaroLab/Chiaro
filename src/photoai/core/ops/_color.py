@@ -3,20 +3,31 @@
 import numpy as np
 import numpy.typing as npt
 
+_REC709_RED = 0.2126
+_REC709_GREEN = 0.7152
+_REC709_BLUE = 0.0722
+# Luma where the soft highlight/shadow masks start ramping up from zero.
+_HIGHLIGHT_START = 0.4
+_SHADOW_END = 0.6
+_MASK_RAMP_WIDTH = 0.6
+_MASK_GAMMA = 1.5
+
 
 def luma(img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     """Rec. 709 luminance."""
-    return (0.2126 * img[..., 0] + 0.7152 * img[..., 1] + 0.0722 * img[..., 2]).astype(np.float32)
+    return (
+        _REC709_RED * img[..., 0] + _REC709_GREEN * img[..., 1] + _REC709_BLUE * img[..., 2]
+    ).astype(np.float32)
 
 
 def soft_highlight_mask(y: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     """Smooth weight in [0, 1] favoring bright pixels."""
-    return np.clip((y - 0.4) / 0.6, 0.0, 1.0).astype(np.float32) ** 1.5
+    return np.clip((y - _HIGHLIGHT_START) / _MASK_RAMP_WIDTH, 0.0, 1.0).astype(np.float32) ** _MASK_GAMMA
 
 
 def soft_shadow_mask(y: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     """Smooth weight in [0, 1] favoring dark pixels."""
-    return np.clip((0.6 - y) / 0.6, 0.0, 1.0).astype(np.float32) ** 1.5
+    return np.clip((_SHADOW_END - y) / _MASK_RAMP_WIDTH, 0.0, 1.0).astype(np.float32) ** _MASK_GAMMA
 
 
 def clip01(img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:

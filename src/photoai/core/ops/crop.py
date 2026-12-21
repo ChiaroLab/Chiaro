@@ -27,19 +27,19 @@ def crop(
         return img.copy()
 
     h, w = img.shape[:2]
-    l = float(np.clip(left, 0.0, 1.0))
-    t = float(np.clip(top, 0.0, 1.0))
-    r = float(np.clip(right, 0.0, 1.0))
-    b = float(np.clip(bottom, 0.0, 1.0))
-    if l > r:
-        l, r = r, l
-    if t > b:
-        t, b = b, t
+    left_frac = float(np.clip(left, 0.0, 1.0))
+    top_frac = float(np.clip(top, 0.0, 1.0))
+    right_frac = float(np.clip(right, 0.0, 1.0))
+    bottom_frac = float(np.clip(bottom, 0.0, 1.0))
+    if left_frac > right_frac:
+        left_frac, right_frac = right_frac, left_frac
+    if top_frac > bottom_frac:
+        top_frac, bottom_frac = bottom_frac, top_frac
 
-    x0 = int(round(l * w))
-    x1 = int(round(r * w))
-    y0 = int(round(t * h))
-    y1 = int(round(b * h))
+    x0 = int(round(left_frac * w))
+    x1 = int(round(right_frac * w))
+    y0 = int(round(top_frac * h))
+    y1 = int(round(bottom_frac * h))
 
     x0 = min(max(x0, 0), w - 1)
     y0 = min(max(y0, 0), h - 1)

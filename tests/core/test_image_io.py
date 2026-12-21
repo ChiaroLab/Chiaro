@@ -6,7 +6,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from photoai.core.image_io import ImageData, load, save
+from photoai.core.image_io import (
+    ImageData,
+    _exif_bytes_with_normal_orientation,
+    load,
+    save,
+    to_uint8,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "images"
 SAMPLE_JPEG = FIXTURES / "01_good_1.jpg"
@@ -97,3 +103,25 @@ def test_unsupported_suffix_raises(tmp_path: Path) -> None:
     pixels = np.zeros((2, 2, 3), dtype=np.float32)
     with pytest.raises(ValueError, match="Unsupported"):
         save(tmp_path / "out.bmp", ImageData(pixels=pixels))
+
+
+def test_to_uint8_clips_and_scales() -> None:
+    pixels = np.array([[[-0.5, 0.0, 1.0], [0.5, 2.0, 1.0]]], dtype=np.float32)
+    result = to_uint8(pixels)
+    assert result.dtype == np.uint8
+    assert result.flags["C_CONTIGUOUS"]
+    assert result.tolist() == [[[0, 0, 255], [127, 255, 255]]]
+
+
+def test_malformed_exif_is_ignored_and_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    img = Image.new("RGB", (2, 2))
+
+    def raise_value_error() -> None:
+        raise ValueError("bad exif")
+
+    monkeypatch.setattr(img, "getexif", raise_value_error)
+    with caplog.at_level("WARNING"):
+        assert _exif_bytes_with_normal_orientation(img) is None
+    assert "unreadable EXIF" in caplog.text
