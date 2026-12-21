@@ -16,7 +16,7 @@ adjust them with sliders, and export. The AI Analyze flow is not in the UI yet.
 
 ## Requirements
 
-- Python 3.12+
+- Python 3.15+
 - [uv](https://docs.astral.sh/uv/)
 
 ## Quick start

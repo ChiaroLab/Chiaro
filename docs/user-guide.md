@@ -16,7 +16,7 @@ saved to the file.
 
 ## Requirements
 
-- Python 3.12 or newer
+- Python 3.15 or newer
 - [uv](https://docs.astral.sh/uv/) for install and run
 - A desktop environment with a display (this is a Qt app)
 

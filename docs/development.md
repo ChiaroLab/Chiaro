@@ -4,7 +4,7 @@ Setup and conventions for working on Chiaro.
 
 ## Prerequisites
 
-- Python 3.12+
+- Python 3.15+
 - [uv](https://docs.astral.sh/uv/)
 - A display for running the app and UI tests (`pytest-qt`)
 

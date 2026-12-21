@@ -17,7 +17,7 @@ A desktop photo editor in Python where an "Analyze" button diagnoses what is wro
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Language & env | Python 3.12, `uv` | Fast installs, lockfile, one tool for venv + deps |
+| Language & env | Python 3.15, `uv` | Fast installs, lockfile, one tool for venv + deps |
 | UI | PySide6 (Qt 6) | Native desktop, `QGraphicsView` for zoom/pan, mature slider/dock widgets |
 | Image processing | NumPy, OpenCV, Pillow | Vectorized ops; OpenCV for denoise, color spaces, geometry |
 | RAW support (later) | `rawpy` | Optional, Phase 6 |
@@ -94,7 +94,7 @@ Goal: an empty but runnable app window, with Cursor already knowing the architec
 
 ```markdown
 # Photo AI Editor
-Desktop photo editor (Python 3.12, PySide6). An AI advisor diagnoses photos
+Desktop photo editor (Python 3.15, PySide6). An AI advisor diagnoses photos
 and proposes an editable recipe of non-destructive fixes.
 
 ## Commands
@@ -159,7 +159,7 @@ alwaysApply: false
 
 ```
 Read @AGENTS.md. Set up the project skeleton:
-1. pyproject.toml: Python 3.12, deps pyside6, numpy, opencv-python-headless, pillow, pydantic;
+1. pyproject.toml: Python 3.15, deps pyside6, numpy, opencv-python-headless, pillow, pydantic;
    dev deps pytest, pytest-qt, ruff, pyright. Console script `photoai = photoai.app:main`.
 2. Create the folder structure from AGENTS.md with empty __init__.py files.
 3. app.py: a QMainWindow titled "Photo AI Editor", 1280x800, with an empty central widget.
