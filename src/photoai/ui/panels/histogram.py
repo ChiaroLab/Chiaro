@@ -8,9 +8,8 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
+from photoai.core.histogram import HISTOGRAM_BINS, histogram_bins
 from photoai.ui.theme import qcolor
-
-HISTOGRAM_BINS: Final = 56
 
 # Long edge the preview is reduced to before counting, which bounds the work
 # done on the UI thread to about 65k pixels.
@@ -24,23 +23,15 @@ _CHANNEL_COLORS: Final = (QColor("#ff5a4f"), QColor("#3fcf6a"), QColor("#4f8cff"
 
 
 def compute_histogram(image: QImage, bins: int = HISTOGRAM_BINS) -> npt.NDArray[np.float64]:
-    """Return R, G, B bin heights scaled to [0, 1], shape ``(3, bins)``.
-
-    Heights share one scale (the tallest bin of any channel is 1). A null
-    image gives all zeros.
-    """
+    """Return R, G, B bin heights for ``image``; a null image gives all zeros."""
     if image.isNull():
-        return np.zeros((3, bins), dtype=np.float64)
+        return histogram_bins(np.empty((0, 3), dtype=np.uint8), bins)
 
     rgb = image.convertToFormat(QImage.Format.Format_RGB888)
     # Scanlines are padded to 4-byte boundaries; drop the padding per row.
     rows = np.frombuffer(rgb.constBits(), dtype=np.uint8).reshape(rgb.height(), rgb.bytesPerLine())
     pixels = rows[:, : rgb.width() * 3].reshape(-1, 3)
-    counts = np.stack(
-        [np.histogram(pixels[:, channel], bins=bins, range=(0, 256))[0] for channel in range(3)]
-    ).astype(np.float64)
-    peak = counts.max()
-    return counts / peak if peak > 0 else counts
+    return histogram_bins(pixels, bins)
 
 
 class HistogramWidget(QWidget):
