@@ -1,8 +1,12 @@
 """Editor session: recipe state, debounce, and preview scheduling."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
+
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QPixmap
 
+from photoai.core.history import History
 from photoai.core.image_io import ImageData
 from photoai.core.ops import BUILTIN_OP_NAMES, ensure_ops_registered
 from photoai.core.pipeline import Renderer
@@ -30,12 +34,15 @@ class EditorSession(QObject):
 
     preview_ready = Signal(object, object)  # before QPixmap, after QPixmap
     recipe_changed = Signal(object)  # Recipe
+    history_changed = Signal(bool, bool)  # can_undo, can_redo
     error = Signal(str)
 
     def __init__(self, pool: QThreadPool | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._pool = pool if pool is not None else QThreadPool.globalInstance()
         self._recipe = _seeded_recipe()
+        self._history = History(self._recipe)
+        self._open_groups = 0
         self._source: ImageData | None = None
         self._renderer = Renderer()
         self._generation = 0
@@ -54,6 +61,14 @@ class EditorSession(QObject):
     def recipe(self) -> Recipe:
         """Current recipe (seeded with one step per builtin op)."""
         return self._recipe
+
+    @property
+    def can_undo(self) -> bool:
+        return self._history.can_undo
+
+    @property
+    def can_redo(self) -> bool:
+        return self._history.can_redo
 
     def set_source(self, image: ImageData | None) -> None:
         """Bind the source image; schedule a preview when non-None."""
@@ -99,6 +114,43 @@ class EditorSession(QObject):
         logger.debug("Param %s.%s=%s", op, name, clamped)
         self.recipe_changed.emit(self._recipe)
         self._debounce.start()
+        if self._open_groups == 0:
+            self._commit_to_history()
+
+    def begin_edit(self) -> None:
+        """Open an edit group: changes until the matching ``end_edit`` form one undo step."""
+        self._open_groups += 1
+
+    def end_edit(self) -> None:
+        """Close an edit group; the outermost close records one undo step."""
+        if self._open_groups == 0:
+            msg = "end_edit() without a matching begin_edit()"
+            raise RuntimeError(msg)
+        self._open_groups -= 1
+        if self._open_groups == 0:
+            self._commit_to_history()
+
+    @contextmanager
+    def edit_group(self) -> Generator[None]:
+        """Group the changes made inside the ``with`` block into one undo step."""
+        self.begin_edit()
+        try:
+            yield
+        finally:
+            self.end_edit()
+
+    def undo(self) -> None:
+        """Restore the previous recipe, if any."""
+        self._restore(self._history.undo())
+
+    def redo(self) -> None:
+        """Re-apply the recipe that was undone, if any."""
+        self._restore(self._history.redo())
+
+    def reset_history(self) -> None:
+        """Make the current recipe the oldest undo state."""
+        self._history.reset(self._recipe)
+        self._emit_history_changed()
 
     def reset_param(self, op: str, name: str) -> None:
         """Reset one param to its registry default."""
@@ -109,6 +161,21 @@ class EditorSession(QObject):
                 return
         msg = f"Unknown param '{name}' for op '{op}'"
         raise KeyError(msg)
+
+    def _commit_to_history(self) -> None:
+        self._history.commit(self._recipe)
+        self._emit_history_changed()
+
+    def _restore(self, recipe: Recipe | None) -> None:
+        if recipe is None:
+            return
+        self._recipe = recipe
+        self.recipe_changed.emit(self._recipe)
+        self._debounce.start()
+        self._emit_history_changed()
+
+    def _emit_history_changed(self) -> None:
+        self.history_changed.emit(self._history.can_undo, self._history.can_redo)
 
     def _render_preview(self) -> None:
         if self._source is None:

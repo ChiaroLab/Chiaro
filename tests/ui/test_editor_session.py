@@ -24,3 +24,79 @@ def test_set_source_emits_preview_ready(qtbot: QtBot) -> None:
     assert not before.isNull()
     assert not after.isNull()
     assert before.size() == after.size()
+
+
+def _ev(session: EditorSession) -> float:
+    step = next(s for s in session.recipe.steps if s.op == "exposure")
+    return step.params["ev"]
+
+
+def test_each_set_param_outside_a_group_is_one_undo_step(qtbot: QtBot) -> None:
+    session = EditorSession()
+
+    session.set_param("exposure", "ev", 0.5)
+    session.set_param("exposure", "ev", 1.0)
+    session.undo()
+
+    assert _ev(session) == 0.5
+
+
+def test_a_group_of_changes_is_one_undo_step(qtbot: QtBot) -> None:
+    session = EditorSession()
+
+    with session.edit_group():
+        session.set_param("exposure", "ev", 0.5)
+        session.set_param("exposure", "ev", 1.0)
+        session.set_param("contrast", "amount", 20.0)
+    session.undo()
+
+    assert _ev(session) == 0.0
+    assert not session.can_undo
+
+
+def test_nested_groups_commit_once_when_the_outermost_ends(qtbot: QtBot) -> None:
+    session = EditorSession()
+
+    session.begin_edit()
+    session.begin_edit()
+    session.set_param("exposure", "ev", 1.0)
+    session.end_edit()
+    assert not session.can_undo
+    session.end_edit()
+
+    assert session.can_undo
+
+
+def test_undo_and_redo_restore_the_recipe_and_announce_it(qtbot: QtBot) -> None:
+    session = EditorSession()
+    session.set_param("exposure", "ev", 1.0)
+
+    with qtbot.waitSignal(session.recipe_changed):
+        session.undo()
+    assert _ev(session) == 0.0
+
+    with qtbot.waitSignal(session.recipe_changed):
+        session.redo()
+    assert _ev(session) == 1.0
+
+
+def test_history_changed_reports_availability(qtbot: QtBot) -> None:
+    session = EditorSession()
+
+    with qtbot.waitSignal(session.history_changed) as blocker:
+        session.set_param("exposure", "ev", 1.0)
+    assert blocker.args == [True, False]
+
+    with qtbot.waitSignal(session.history_changed) as blocker:
+        session.undo()
+    assert blocker.args == [False, True]
+
+
+def test_reset_history_makes_the_current_recipe_the_baseline(qtbot: QtBot) -> None:
+    session = EditorSession()
+    session.set_param("exposure", "ev", 1.0)
+
+    session.reset_history()
+
+    assert not session.can_undo
+    assert _ev(session) == 1.0

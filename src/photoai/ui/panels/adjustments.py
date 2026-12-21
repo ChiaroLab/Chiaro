@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from photoai.core.ops import beginner_catalog, ensure_ops_registered
+from photoai.core.recipe import Recipe
 from photoai.core.registry import get
 from photoai.ui.crop_presets import CROP_PRESETS, DEFAULT_CROP_PRESET
 from photoai.ui.icons import icon
@@ -57,6 +58,8 @@ class AdjustmentsPanel(QFrame):
     """Manual adjustments: one labelled slider per registered param, grouped by purpose."""
 
     param_changed = Signal(str, str, float)  # op, name, value
+    edit_started = Signal()  # a slider drag began
+    edit_finished = Signal()  # the drag ended
     crop_preset_selected = Signal(str)  # key of CROP_PRESETS
     collapse_requested = Signal()
 
@@ -67,7 +70,9 @@ class AdjustmentsPanel(QFrame):
         self.setFixedWidth(PANEL_WIDTH)
 
         self._sliders: dict[tuple[str, str], ParamSlider] = {}
+        self._rows: dict[tuple[str, str], LabeledSlider] = {}
         self._groups: dict[str, _SliderGroup] = {}
+        self._showing_recipe = False
         self._histogram = HistogramWidget()
         self._crop = SegmentedControl(
             [(key, key) for key in CROP_PRESETS], equal_width=True, button_height=30
@@ -102,6 +107,22 @@ class AdjustmentsPanel(QFrame):
     def reset_group(self, title: str) -> None:
         """Reset every slider in group ``title`` to its default."""
         self._groups[title].reset()
+
+    def show_recipe(self, recipe: Recipe) -> None:
+        """Move the sliders to ``recipe`` without reporting the moves as user edits."""
+        self._showing_recipe = True
+        try:
+            for step in recipe.steps:
+                for name, value in step.params.items():
+                    row = self._rows.get((step.op, name))
+                    if row is not None:
+                        row.set_value(value)
+        finally:
+            self._showing_recipe = False
+
+    def show_crop_preset(self, key: str) -> None:
+        """Select crop preset ``key`` without emitting ``crop_preset_selected``."""
+        self._crop.set_current(key)
 
     def crop_preset(self) -> str:
         """Key of the selected crop preset."""
@@ -183,14 +204,21 @@ class AdjustmentsPanel(QFrame):
             for param in get(op_name).params:
                 row = LabeledSlider(param, format_for_param(param, op_name))
                 row.value_changed.connect(
-                    lambda value, op=op_name, name=param.name: self.param_changed.emit(
+                    lambda value, op=op_name, name=param.name: self._on_value_changed(
                         op, name, value
                     )
                 )
+                row.drag_started.connect(self.edit_started)
+                row.drag_finished.connect(self.edit_finished)
+                self._rows[(op_name, param.name)] = row
                 self._sliders[(op_name, param.name)] = row.slider
                 group.add(row.slider)
                 block.addWidget(row)
         return block
+
+    def _on_value_changed(self, op: str, name: str, value: float) -> None:
+        if not self._showing_recipe:
+            self.param_changed.emit(op, name, value)
 
     def _build_crop_block(self) -> QVBoxLayout:
         block = QVBoxLayout()

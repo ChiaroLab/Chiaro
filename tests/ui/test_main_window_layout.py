@@ -114,6 +114,8 @@ def test_shortcuts_survive_without_a_menu_bar(qtbot: QtBot, window: MainWindow) 
     assert QKeySequence(QKeySequence.StandardKey.Open).toString() in shortcuts
     assert QKeySequence(QKeySequence.StandardKey.SaveAs).toString() in shortcuts
     assert {"Ctrl+0", "Ctrl+1"} <= shortcuts
+    assert QKeySequence(QKeySequence.StandardKey.Undo).toString() in shortcuts
+    assert "Ctrl+Shift+Z" in shortcuts
 
 
 def test_empty_window_shows_the_drop_zone(qtbot: QtBot, window: MainWindow) -> None:
@@ -216,7 +218,7 @@ def test_crop_preset_sets_a_centred_crop_on_the_recipe(qtbot: QtBot, window: Mai
 
 def test_crop_preset_is_recomputed_for_a_new_photo(qtbot: QtBot, window: MainWindow) -> None:
     window.set_image(_image(300, 200))
-    window._adjustments_panel.crop_preset_selected.emit("1:1")
+    window._adjustments_panel._crop.button("1:1").click()
     square = next(b for b in window.findChildren(QPushButton) if b.text() == "1:1")
     qtbot.mouseClick(square, Qt.MouseButton.LeftButton)
 
@@ -230,7 +232,7 @@ def test_crop_preset_is_recomputed_for_a_new_photo(qtbot: QtBot, window: MainWin
 def test_crop_preset_without_a_photo_changes_nothing(qtbot: QtBot, window: MainWindow) -> None:
     before = dict(_crop_params(window))
 
-    window._adjustments_panel.crop_preset_selected.emit("1:1")
+    window._adjustments_panel._crop.button("1:1").click()
 
     assert _crop_params(window) == before
 
@@ -367,3 +369,76 @@ def test_export_default_name_comes_from_the_source_file(
     window.save_image_as()
 
     assert names == ["photo-edited", "lakeside_dusk-edited"]
+
+
+def _exposure_ticks(window: MainWindow) -> int:
+    return window._adjustments_panel.slider_for("exposure", "ev").value()
+
+
+def test_undo_and_redo_are_disabled_until_there_is_something_to_step(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    window.set_image(_image(40, 30))
+    assert not window._undo_action.isEnabled()
+    assert not window._redo_action.isEnabled()
+
+    window.session.set_param("exposure", "ev", 1.0)
+    assert window._undo_action.isEnabled()
+    assert not window._redo_action.isEnabled()
+
+    window._undo_action.trigger()
+    assert not window._undo_action.isEnabled()
+    assert window._redo_action.isEnabled()
+
+
+def test_undo_moves_the_slider_back_and_redo_forward(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(40, 30))
+    slider = window._adjustments_panel.slider_for("exposure", "ev")
+    start = slider.value()
+
+    slider.setValue(35)
+    window._undo_action.trigger()
+    assert slider.value() == start
+
+    window._redo_action.trigger()
+    assert slider.value() == 35
+
+
+def test_a_slider_drag_is_one_undo_step(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(40, 30))
+    slider = window._adjustments_panel.slider_for("exposure", "ev")
+    start = slider.value()
+
+    slider.setSliderDown(True)
+    slider.setValue(10)
+    slider.setValue(35)
+    slider.setSliderDown(False)
+    window._undo_action.trigger()
+
+    assert slider.value() == start
+    assert not window._undo_action.isEnabled()
+
+
+def test_a_crop_preset_is_one_undo_step(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(400, 300))
+    before = _crop_params(window)
+
+    window._adjustments_panel._crop.button("1:1").click()
+    assert _crop_params(window) != before
+    window._undo_action.trigger()
+
+    assert _crop_params(window) == before
+    assert not window._undo_action.isEnabled()
+    assert window._adjustments_panel.crop_preset() == "Original"
+
+    window._redo_action.trigger()
+    assert window._adjustments_panel.crop_preset() == "1:1"
+
+
+def test_opening_a_photo_clears_the_undo_history(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(40, 30))
+    window.session.set_param("exposure", "ev", 1.0)
+
+    window.set_image(_image(50, 40))
+
+    assert not window._undo_action.isEnabled()

@@ -7,7 +7,6 @@ from pytestqt.qtbot import QtBot
 
 from photoai.ui.canvas import CompareMode
 from photoai.ui.top_bar import BAR_HEIGHT, TopBar
-from photoai.ui.widgets.buttons import NOT_AVAILABLE_TOOLTIP
 
 
 class _Bar:
@@ -21,12 +20,18 @@ class _Bar:
         self.export.setEnabled(False)
         self.fit = QAction("Fit", self.owner)
         self.actual = QAction("100%", self.owner)
+        self.undo = QAction("Undo", self.owner)
+        self.undo.setEnabled(False)
+        self.redo = QAction("Redo", self.owner)
+        self.redo.setEnabled(False)
         self.bar = TopBar(
             "Chiaro",
             open_action=self.open,
             export_action=self.export,
             fit_action=self.fit,
             zoom_100_action=self.actual,
+            undo_action=self.undo,
+            redo_action=self.redo,
             parent=self.owner,
         )
 
@@ -66,14 +71,19 @@ def test_controls_are_disabled_until_a_photo_is_loaded(qtbot: QtBot) -> None:
     assert fixture.push_button("Fit").isEnabled()
 
 
-def test_undo_and_redo_stay_unavailable(qtbot: QtBot) -> None:
+def test_undo_and_redo_buttons_follow_and_trigger_their_actions(qtbot: QtBot) -> None:
     fixture = _Bar(qtbot)
     fixture.bar.set_photo_loaded(True)
+    assert not fixture.tool_button("Undo").isEnabled()
+    assert not fixture.tool_button("Redo").isEnabled()
 
-    for name in ("Undo", "Redo"):
-        button = fixture.tool_button(name)
-        assert not button.isEnabled()
-        assert button.toolTip() == NOT_AVAILABLE_TOOLTIP
+    fixture.undo.setEnabled(True)
+    fixture.redo.setEnabled(True)
+
+    with qtbot.waitSignal(fixture.undo.triggered):
+        fixture.tool_button("Undo").click()
+    with qtbot.waitSignal(fixture.redo.triggered):
+        fixture.tool_button("Redo").click()
 
 
 def test_compare_selector_starts_on_after_and_emits_the_mode(qtbot: QtBot) -> None:

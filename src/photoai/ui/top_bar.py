@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QToolButton, QWi
 from photoai.ui.canvas import CompareMode
 from photoai.ui.icons import icon
 from photoai.ui.theme import qcolor
-from photoai.ui.widgets.buttons import bind_action, make_button, make_icon_button, mark_unavailable
+from photoai.ui.widgets.buttons import bind_action, make_button, make_icon_button
 from photoai.ui.widgets.labels import make_label
 from photoai.ui.widgets.segmented import SegmentedControl
 
@@ -35,7 +35,8 @@ class TopBar(QFrame):
     zoom_in_requested = Signal()
     zoom_out_requested = Signal()
 
-    def __init__(
+    # One keyword-only action per toolbar button; bundling them would only add a wrapper type.
+    def __init__(  # noqa: PLR0913
         self,
         title: str,
         *,
@@ -43,6 +44,8 @@ class TopBar(QFrame):
         export_action: QAction,
         fit_action: QAction,
         zoom_100_action: QAction,
+        undo_action: QAction,
+        redo_action: QAction,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -52,7 +55,7 @@ class TopBar(QFrame):
         self._zoom_100_action = zoom_100_action
 
         left = self._build_left(title, open_action)
-        centre = self._build_centre()
+        centre = self._build_centre(undo_action, redo_action)
         right = self._build_right(export_action)
         # Equal side widths keep the centre group in the middle of the window.
         side_width = max(left.sizeHint().width(), right.sizeHint().width())
@@ -113,8 +116,8 @@ class TopBar(QFrame):
         layout.addWidget(self._open_button)
         return group
 
-    def _build_centre(self) -> QWidget:
-        history = self._build_history()
+    def _build_centre(self, undo_action: QAction, redo_action: QAction) -> QWidget:
+        history = self._build_history(undo_action, redo_action)
 
         self._compare = SegmentedControl(
             [(mode.value, mode.value.capitalize()) for mode in _COMPARE_ORDER]
@@ -135,12 +138,11 @@ class TopBar(QFrame):
         layout.addLayout(zoom)
         return group
 
-    def _build_history(self) -> QHBoxLayout:
+    def _build_history(self, undo_action: QAction, redo_action: QAction) -> QHBoxLayout:
         self._undo = make_icon_button(icon("undo", qcolor("text")), "Undo")
         self._redo = make_icon_button(icon("redo", qcolor("text")), "Redo")
-        # No history backend yet (roadmap 1.7).
-        mark_unavailable(self._undo)
-        mark_unavailable(self._redo)
+        bind_action(self._undo, undo_action)
+        bind_action(self._redo, redo_action)
 
         history = QHBoxLayout()
         history.setSpacing(2)
