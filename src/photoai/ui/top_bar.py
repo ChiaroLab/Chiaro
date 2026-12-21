@@ -114,11 +114,7 @@ class TopBar(QFrame):
         return group
 
     def _build_centre(self) -> QWidget:
-        self._undo = make_icon_button(icon("undo", qcolor("text")), "Undo")
-        self._redo = make_icon_button(icon("redo", qcolor("text")), "Redo")
-        # No history backend yet (roadmap 1.7).
-        mark_unavailable(self._undo)
-        mark_unavailable(self._redo)
+        history = self._build_history()
 
         self._compare = SegmentedControl(
             [(mode.value, mode.value.capitalize()) for mode in _COMPARE_ORDER]
@@ -126,6 +122,33 @@ class TopBar(QFrame):
         self._compare.set_current(CompareMode.AFTER.value)
         self._compare.selected.connect(lambda key: self.compare_selected.emit(CompareMode(key)))
 
+        zoom = self._build_zoom()
+
+        group = QWidget()
+        layout = QHBoxLayout(group)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        layout.addLayout(history)
+        layout.addWidget(_divider())
+        layout.addWidget(self._compare)
+        layout.addWidget(_divider())
+        layout.addLayout(zoom)
+        return group
+
+    def _build_history(self) -> QHBoxLayout:
+        self._undo = make_icon_button(icon("undo", qcolor("text")), "Undo")
+        self._redo = make_icon_button(icon("redo", qcolor("text")), "Redo")
+        # No history backend yet (roadmap 1.7).
+        mark_unavailable(self._undo)
+        mark_unavailable(self._redo)
+
+        history = QHBoxLayout()
+        history.setSpacing(2)
+        history.addWidget(self._undo)
+        history.addWidget(self._redo)
+        return history
+
+    def _build_zoom(self) -> QHBoxLayout:
         self._zoom_out = self._zoom_button("minus", "Zoom out")
         self._zoom_out.clicked.connect(self.zoom_out_requested)
         self._zoom_in = self._zoom_button("plus", "Zoom in")
@@ -138,11 +161,6 @@ class TopBar(QFrame):
         )
         self._zoom_quick.selected.connect(self._on_zoom_quick)
 
-        history = QHBoxLayout()
-        history.setSpacing(2)
-        history.addWidget(self._undo)
-        history.addWidget(self._redo)
-
         zoom = QHBoxLayout()
         zoom.setSpacing(2)
         zoom.addWidget(self._zoom_out)
@@ -150,17 +168,7 @@ class TopBar(QFrame):
         zoom.addWidget(self._zoom_in)
         zoom.addSpacing(4)
         zoom.addWidget(self._zoom_quick)
-
-        group = QWidget()
-        layout = QHBoxLayout(group)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-        layout.addLayout(history)
-        layout.addWidget(_divider())
-        layout.addWidget(self._compare)
-        layout.addWidget(_divider())
-        layout.addLayout(zoom)
-        return group
+        return zoom
 
     def _build_right(self, export_action: QAction) -> QWidget:
         self._export_button = make_button(

@@ -76,6 +76,23 @@ class Canvas(QGraphicsView):
         self._before_item = QGraphicsPixmapItem(self._before_clip)
         self.scene().addItem(self._before_clip)
 
+        self._configure_view()
+
+        self._before: QPixmap | None = None
+        self._after: QPixmap | None = None
+        self._showing_before = False
+        self._fitted = False
+        self._space_held = False
+        self._last_size: tuple[int, int] | None = None
+        self._compare = CompareMode.AFTER
+        self._split = 0.5
+        self._dragging_split = False
+        self._scan_tick = 0
+        self._scan_timer = QTimer(self)
+        self._scan_timer.setInterval(_SCAN_INTERVAL_MS)
+        self._scan_timer.timeout.connect(self._advance_scan)
+
+    def _configure_view(self) -> None:
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
@@ -91,20 +108,6 @@ class Canvas(QGraphicsView):
         # A graphics view swallows drags by default; let file drops reach the window.
         self.setAcceptDrops(False)
         self.viewport().setAcceptDrops(False)
-
-        self._before: QPixmap | None = None
-        self._after: QPixmap | None = None
-        self._showing_before = False
-        self._fitted = False
-        self._space_held = False
-        self._last_size: tuple[int, int] | None = None
-        self._compare = CompareMode.AFTER
-        self._split = 0.5
-        self._dragging_split = False
-        self._scan_tick = 0
-        self._scan_timer = QTimer(self)
-        self._scan_timer.setInterval(_SCAN_INTERVAL_MS)
-        self._scan_timer.timeout.connect(self._advance_scan)
 
     def set_images(self, before: QPixmap, after: QPixmap) -> None:
         """Store before/after pixmaps and show the active one."""

@@ -7,7 +7,7 @@ import numpy.typing as npt
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 from PySide6.QtGui import QImage, QPixmap
 
-from photoai.core.image_io import ImageData, load, save
+from photoai.core.image_io import ImageData, load, save, to_uint8
 from photoai.core.pipeline import Renderer
 from photoai.core.recipe import Recipe
 from photoai.log import get_logger
@@ -36,7 +36,7 @@ def pixels_to_pixmap(pixels: npt.NDArray[np.floating]) -> QPixmap:
         msg = f"Expected HxWx3 RGB array, got shape {pixels.shape}"
         raise ValueError(msg)
 
-    uint8 = np.ascontiguousarray(np.clip(np.asarray(pixels) * 255.0, 0, 255).astype(np.uint8))
+    uint8 = to_uint8(pixels)
     height, width, _ = uint8.shape
     bytes_per_line = 3 * width
     qimage = QImage(

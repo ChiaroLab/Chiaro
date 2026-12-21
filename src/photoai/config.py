@@ -83,35 +83,41 @@ def load_config(
     env: Mapping[str, str] = environ if environ is not None else os.environ
     base = cwd if cwd is not None else Path.cwd()
 
-    data: dict[str, object] = {}
+    data = _read_config_data(env, base)
+    try:
+        cfg = AppConfig.model_validate(data) if data else AppConfig()
+    except ValidationError as exc:
+        raise ConfigError(str(exc)) from exc
+
+    cfg = _with_log_level_override(cfg, env)
+    _state.current = cfg
+    return cfg
+
+
+def _read_config_data(env: Mapping[str, str], base: Path) -> dict[str, object]:
     config_path_env = env.get(_CONFIG_ENV)
     if config_path_env:
         path = Path(config_path_env).expanduser()
         if not path.is_file():
             msg = f"{_CONFIG_ENV} points to missing file: {path}"
             raise ConfigError(msg)
-        data = _read_toml(path)
-    else:
-        default_path = base / _DEFAULT_TOML_NAME
-        if default_path.is_file():
-            data = _read_toml(default_path)
+        return _read_toml(path)
+    default_path = base / _DEFAULT_TOML_NAME
+    if default_path.is_file():
+        return _read_toml(default_path)
+    return {}
 
-    try:
-        cfg = AppConfig.model_validate(data) if data else AppConfig()
-    except ValidationError as exc:
-        raise ConfigError(str(exc)) from exc
 
+def _with_log_level_override(cfg: AppConfig, env: Mapping[str, str]) -> AppConfig:
     log_level_env = env.get(_LOG_LEVEL_ENV)
-    if log_level_env is not None:
-        level = log_level_env.strip().upper()
-        if level not in _VALID_LOG_LEVELS:
-            allowed = ", ".join(sorted(_VALID_LOG_LEVELS))
-            msg = f"Invalid {_LOG_LEVEL_ENV}={log_level_env!r}; expected one of: {allowed}"
-            raise ConfigError(msg)
-        cfg = cfg.model_copy(update={"logging": LoggingConfig(level=cast(LogLevelName, level))})
-
-    _state.current = cfg
-    return cfg
+    if log_level_env is None:
+        return cfg
+    level = log_level_env.strip().upper()
+    if level not in _VALID_LOG_LEVELS:
+        allowed = ", ".join(sorted(_VALID_LOG_LEVELS))
+        msg = f"Invalid {_LOG_LEVEL_ENV}={log_level_env!r}; expected one of: {allowed}"
+        raise ConfigError(msg)
+    return cfg.model_copy(update={"logging": LoggingConfig(level=cast(LogLevelName, level))})
 
 
 def _read_toml(path: Path) -> dict[str, object]:

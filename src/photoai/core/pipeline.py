@@ -98,29 +98,36 @@ class Renderer:
             return np.array(img, dtype=np.float32, copy=True)
         return np.asarray(out, dtype=np.float32)
 
+    def _bind_preview_source(self, img: npt.NDArray[np.float32]) -> None:
+        if self._source is img:
+            return
+        self._source = img
+        self._preview_base = downscale_for_preview(img)
+        self._fingerprints.clear()
+        self._results.clear()
+        logger.debug(
+            "Bound new preview source shape=%s -> %s",
+            img.shape,
+            self._preview_base.shape,
+        )
+
+    def _reusable_prefix_length(self, fingerprints: list[Fingerprint]) -> int:
+        """Count leading steps whose cached results still match ``fingerprints``."""
+        start = 0
+        limit = min(len(fingerprints), len(self._fingerprints))
+        while start < limit and fingerprints[start] == self._fingerprints[start]:
+            start += 1
+        return start
+
     def _render_preview(
         self,
         img: npt.NDArray[np.float32],
         recipe: Recipe,
     ) -> npt.NDArray[np.float32]:
-        if self._source is not img:
-            self._source = img
-            self._preview_base = downscale_for_preview(img)
-            self._fingerprints.clear()
-            self._results.clear()
-            logger.debug(
-                "Bound new preview source shape=%s -> %s",
-                img.shape,
-                self._preview_base.shape,
-            )
-
+        self._bind_preview_source(img)
         assert self._preview_base is not None
         fingerprints = [_fingerprint(step) for step in recipe.steps]
-
-        start = 0
-        limit = min(len(fingerprints), len(self._fingerprints))
-        while start < limit and fingerprints[start] == self._fingerprints[start]:
-            start += 1
+        start = self._reusable_prefix_length(fingerprints)
 
         if start < len(self._fingerprints):
             del self._fingerprints[start:]

@@ -1,5 +1,6 @@
 """Load and save images as float32 RGB with EXIF handling."""
 
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -7,12 +8,18 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image, ImageOps
 
+from photoai.log import get_logger
+
+logger = get_logger(__name__)
+
 _JPEG_SUFFIXES = {".jpg", ".jpeg"}
 _PNG_SUFFIXES = {".png"}
 _TIFF_SUFFIXES = {".tif", ".tiff"}
 _SUPPORTED_SUFFIXES = _JPEG_SUFFIXES | _PNG_SUFFIXES | _TIFF_SUFFIXES
 
 _ORIENTATION_TAG = 0x0112
+_EXIF_ERRORS = (OSError, SyntaxError, TypeError, ValueError, struct.error)
+_UINT8_MAX = 255.0
 
 
 @dataclass(frozen=True)
@@ -48,6 +55,11 @@ def load(path: Path) -> ImageData:
     return ImageData(pixels=pixels, exif=exif_bytes, icc_profile=icc)
 
 
+def to_uint8(pixels: npt.NDArray[np.floating]) -> npt.NDArray[np.uint8]:
+    """Convert float RGB in [0, 1] to a C-contiguous uint8 array."""
+    return np.ascontiguousarray(np.clip(np.asarray(pixels) * _UINT8_MAX, 0, _UINT8_MAX).astype(np.uint8))
+
+
 def save(
     path: Path,
     image: ImageData | npt.NDArray[np.floating],
@@ -62,31 +74,43 @@ def save(
         msg = f"Unsupported image format '{suffix}'. Supported: {supported}"
         raise ValueError(msg)
 
-    if isinstance(image, ImageData):
-        pixels = image.pixels
-        exif = image.exif
-        icc_profile = image.icc_profile
-    else:
-        pixels = image
-        exif = None
-        icc_profile = None
+    pixels, exif, icc_profile = _unpack(image)
 
     if pixels.ndim != 3 or pixels.shape[2] != 3:
         msg = f"Expected HxWx3 RGB array, got shape {pixels.shape}"
         raise ValueError(msg)
 
-    uint8 = np.clip(np.asarray(pixels) * 255.0, 0, 255).astype(np.uint8)
-    pil_img = Image.fromarray(uint8, mode="RGB")
+    pil_img = Image.fromarray(to_uint8(pixels), mode="RGB")
 
+    _write(pil_img, path, exif=exif, icc_profile=icc_profile, quality=quality)
+
+
+def _unpack(
+    image: ImageData | npt.NDArray[np.floating],
+) -> tuple[npt.NDArray[np.floating], bytes | None, bytes | None]:
+    """Return ``(pixels, exif, icc_profile)``; a bare array carries no metadata."""
+    if isinstance(image, ImageData):
+        return image.pixels, image.exif, image.icc_profile
+    return image, None, None
+
+
+def _write(
+    pil_img: Image.Image,
+    path: Path,
+    *,
+    exif: bytes | None,
+    icc_profile: bytes | None,
+    quality: int,
+) -> None:
     save_kwargs: dict[str, object] = {}
     if icc_profile is not None:
         save_kwargs["icc_profile"] = icc_profile
     if exif is not None:
         save_kwargs["exif"] = exif
 
+    suffix = path.suffix.lower()
     if suffix in _JPEG_SUFFIXES:
-        q = max(1, min(100, int(quality)))
-        save_kwargs["quality"] = q
+        save_kwargs["quality"] = max(1, min(100, int(quality)))
         pil_img.save(path, format="JPEG", **save_kwargs)
     elif suffix in _PNG_SUFFIXES:
         pil_img.save(path, format="PNG", **save_kwargs)
@@ -98,7 +122,8 @@ def _exif_bytes_with_normal_orientation(img: Image.Image) -> bytes | None:
     """Return EXIF bytes with Orientation forced to 1, or None if absent."""
     try:
         exif = img.getexif()
-    except Exception:  # noqa: BLE001 — Pillow may raise for malformed EXIF
+    except _EXIF_ERRORS:
+        logger.warning("Ignoring unreadable EXIF block", exc_info=True)
         return None
 
     if not exif:
@@ -109,6 +134,7 @@ def _exif_bytes_with_normal_orientation(img: Image.Image) -> bytes | None:
     exif[_ORIENTATION_TAG] = 1
     try:
         return exif.tobytes()
-    except Exception:  # noqa: BLE001
+    except _EXIF_ERRORS:
+        logger.warning("Re-encoding EXIF failed; keeping raw bytes", exc_info=True)
         raw = img.info.get("exif")
         return raw if isinstance(raw, bytes) else None
