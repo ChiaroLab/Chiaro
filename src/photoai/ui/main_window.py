@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 from photoai.core.image_io import ImageData
+from photoai.core.sidecar import load_recipe, save_recipe
+from photoai.exceptions import SidecarError
 from photoai.log import get_logger
 from photoai.ui.canvas import Canvas
 from photoai.ui.crop_presets import CROP_PRESETS, DEFAULT_CROP_PRESET, centered_crop
@@ -117,14 +119,45 @@ class MainWindow(QMainWindow):
         self._image = data
         self._image_path = path
         self._session.set_source(data)
-        # A preset's rectangle depends on the photo's shape, so recompute it.
-        preset = self._adjustments_panel.crop_preset()
-        if preset != DEFAULT_CROP_PRESET:
-            self._apply_crop_preset(preset)
+        if self._restore_saved_recipe(path):
+            self._show_crop_preset_of_recipe()
+        else:
+            # A preset's rectangle depends on the photo's shape, so recompute it.
+            preset = self._adjustments_panel.crop_preset()
+            if preset != DEFAULT_CROP_PRESET:
+                self._apply_crop_preset(preset)
         # Undo must not cross photos, nor undo the preset recompute above.
         self._session.reset_history()
         self._save_action.setEnabled(True)
+        self._save_edits_action.setEnabled(path is not None)
         self._set_photo_loaded(True)
+
+    def _restore_saved_recipe(self, path: Path | None) -> bool:
+        """Apply the photo's sidecar recipe; return False when a fresh recipe was used."""
+        saved = None
+        if path is not None:
+            try:
+                saved = load_recipe(path)
+            except SidecarError as exc:
+                logger.error("Ignoring recipe sidecar: %s", exc)
+                self._toast.show_message("Saved edits could not be read; starting fresh")
+        if saved is None:
+            self._session.reset_recipe()
+            return False
+        self._session.set_recipe(saved)
+        return True
+
+    def save_edits(self) -> None:
+        """Write the current recipe to the photo's sidecar file."""
+        if self._image_path is None:
+            return
+        try:
+            save_recipe(self._image_path, self._session.recipe)
+        except SidecarError as exc:
+            logger.error("Saving edits failed: %s", exc)
+            QMessageBox.critical(self, "Save edits", str(exc))
+            return
+        self._toast.show_message("Saved edits")
 
     def open_image(self) -> None:
         """Prompt for a path and load it in a worker."""
@@ -173,6 +206,11 @@ class MainWindow(QMainWindow):
         self._save_action.setEnabled(False)
         self._save_action.triggered.connect(self.save_image_as)
 
+        self._save_edits_action = QAction("Save edits", self)
+        self._save_edits_action.setShortcut(QKeySequence.StandardKey.Save)
+        self._save_edits_action.setEnabled(False)
+        self._save_edits_action.triggered.connect(self.save_edits)
+
         self._fit_action = QAction("Fit to Window", self)
         self._fit_action.setShortcut(QKeySequence("Ctrl+0"))
         self._fit_action.triggered.connect(self._view.fit_to_window)
@@ -198,6 +236,7 @@ class MainWindow(QMainWindow):
             [
                 self._open_action,
                 self._save_action,
+                self._save_edits_action,
                 self._fit_action,
                 self._zoom_100_action,
                 self._undo_action,

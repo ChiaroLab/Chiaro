@@ -191,7 +191,7 @@ Goal: open a photo, adjust it with sliders, undo, export. No AI yet, but the rec
 - [x] **1.6 Adjustments panel** — sliders auto-generated from the registry, double-click to reset, debounced re-render in a worker.
 - [x] **1.7 History** — undo/redo of recipe states (`Ctrl+Z`/`Ctrl+Shift+Z`).
 - [x] **1.8 Histogram widget** — live RGB + luminance histogram of the preview.
-- [ ] **1.9 Save/load edits** — store the recipe as a JSON sidecar (`photo.jpg.photoai.json`).
+- [x] **1.9 Save/load edits** — store the recipe as a JSON sidecar (`photo.jpg.photoai.json`).
 
 ```
 (1.2, Plan mode) Read @AGENTS.md and @src/photoai/core. Design core/recipe.py and core/registry.py:
