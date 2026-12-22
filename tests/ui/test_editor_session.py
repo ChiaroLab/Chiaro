@@ -100,3 +100,42 @@ def test_reset_history_makes_the_current_recipe_the_baseline(qtbot: QtBot) -> No
 
     assert not session.can_undo
     assert _ev(session) == 1.0
+
+
+def test_set_recipe_replaces_recipe_and_emits(qtbot: QtBot) -> None:
+    session = EditorSession()
+    replacement = session.recipe.model_copy(
+        update={
+            "steps": [
+                s.model_copy(update={"params": {**s.params, "ev": 0.5}})
+                if s.op == "exposure"
+                else s
+                for s in session.recipe.steps
+            ]
+        }
+    )
+
+    with qtbot.waitSignal(session.recipe_changed):
+        session.set_recipe(replacement)
+
+    assert _ev(session) == 0.5
+
+
+def test_set_recipe_clears_undo_history(qtbot: QtBot) -> None:
+    session = EditorSession()
+    session.set_param("exposure", "ev", 1.0)
+    assert session.can_undo
+
+    session.set_recipe(session.recipe)
+
+    assert not session.can_undo
+
+
+def test_reset_recipe_restores_defaults(qtbot: QtBot) -> None:
+    session = EditorSession()
+    session.set_param("exposure", "ev", 1.0)
+
+    session.reset_recipe()
+
+    assert _ev(session) == 0.0
+    assert not session.can_undo

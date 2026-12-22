@@ -77,6 +77,15 @@ EXIF and ICC profile data are preserved when the original image provided them.
 
 **Shortcut:** Ctrl+Shift+S (Cmd+Shift+S on macOS).
 
+## Save edits
+
+Your adjustments are saved only when you ask. **Save edits** (Ctrl+S / Cmd+S)
+writes them next to the photo as `photo.jpg.photoai.json`, and the next time you
+open that photo they are restored. The photo itself is never changed. If the
+file cannot be read, the photo opens unedited and the file is left as it was.
+
+**Shortcut:** Ctrl+S (Cmd+S on macOS).
+
 ## Busy state and errors
 
 While a load or save is in progress, Open and Export are disabled so you cannot
@@ -89,6 +98,7 @@ image is loaded).
 | Action          | Shortcut (Linux / Windows) | Shortcut (macOS) |
 | --------------- | -------------------------- | ---------------- |
 | Open…           | Ctrl+O                     | Cmd+O            |
+| Save edits      | Ctrl+S                     | Cmd+S            |
 | Export…         | Ctrl+Shift+S               | Cmd+Shift+S      |
 | Fit to Window   | Ctrl+0                     | Cmd+0            |
 | Actual Size     | Ctrl+1                     | Cmd+1            |

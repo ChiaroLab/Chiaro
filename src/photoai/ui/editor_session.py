@@ -147,6 +147,17 @@ class EditorSession(QObject):
         """Re-apply the recipe that was undone, if any."""
         self._restore(self._history.redo())
 
+    def set_recipe(self, recipe: Recipe) -> None:
+        """Replace the whole recipe (e.g. from a saved sidecar); undo starts over."""
+        self._recipe = validate_recipe(recipe)
+        self.recipe_changed.emit(self._recipe)
+        self._debounce.start()
+        self.reset_history()
+
+    def reset_recipe(self) -> None:
+        """Replace the recipe with the unedited defaults; undo starts over."""
+        self.set_recipe(_seeded_recipe())
+
     def reset_history(self) -> None:
         """Make the current recipe the oldest undo state."""
         self._history.reset(self._recipe)
