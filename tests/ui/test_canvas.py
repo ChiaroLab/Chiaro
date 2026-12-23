@@ -77,3 +77,55 @@ def test_wheel_zoom_to_cursor(qtbot: QtBot) -> None:
     QApplication.sendEvent(canvas.viewport(), event)
 
     assert canvas.transform_scale() > before_scale
+
+
+def _canvas_with_reduced_preview(qtbot: QtBot) -> Canvas:
+    """Show a 200x150 preview of an 800x600 photo."""
+    canvas = Canvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(464, 464)
+    canvas.show()
+    qtbot.waitExposed(canvas)
+    preview = _solid_pixmap(200, 150, (10, 20, 30))
+    canvas.set_images(preview, preview, photo_scale=4.0)
+    return canvas
+
+
+def test_zoom_is_relative_to_the_photo_not_the_preview(qtbot: QtBot) -> None:
+    canvas = _canvas_with_reduced_preview(qtbot)
+
+    assert canvas.transform_scale() == pytest.approx(400 / 800)
+    assert canvas.sceneRect().width() == pytest.approx(800)
+
+
+def test_100_percent_is_one_photo_pixel_per_screen_pixel(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canvas = _canvas_with_reduced_preview(qtbot)
+    monkeypatch.setattr(canvas, "devicePixelRatioF", lambda: 1.5)
+
+    canvas.zoom_100()
+
+    assert canvas.transform_scale() == pytest.approx(1.0)
+    assert canvas.transform().m11() == pytest.approx(1 / 1.5)
+
+
+def test_fit_fills_the_window_on_a_scaled_display(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canvas = _canvas_with_reduced_preview(qtbot)
+    monkeypatch.setattr(canvas, "devicePixelRatioF", lambda: 1.5)
+
+    canvas.fit_to_window()
+
+    assert canvas.transform().m11() == pytest.approx(400 / 800)
+    assert canvas.transform_scale() == pytest.approx(1.5 * 400 / 800)
+
+
+def test_photo_with_the_same_preview_size_is_fitted_again(qtbot: QtBot) -> None:
+    canvas = _canvas_with_reduced_preview(qtbot)
+    larger = _solid_pixmap(200, 150, (10, 20, 30))
+
+    canvas.set_images(larger, larger, photo_scale=8.0)
+
+    assert canvas.transform_scale() == pytest.approx(400 / 1600)

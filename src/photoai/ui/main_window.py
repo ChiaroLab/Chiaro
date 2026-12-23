@@ -488,9 +488,13 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, "Image I/O Error", message)
 
     def _on_preview_ready(self, before: object, after: object) -> None:
+        if self._image is None:
+            return
         if isinstance(before, QPixmap) and isinstance(after, QPixmap):
             logger.info("Updating canvas from preview size=%sx%s", after.width(), after.height())
-            self._view.set_images(before, after)
+            photo_long_edge = max(self._image.pixels.shape[:2])
+            photo_scale = photo_long_edge / max(before.width(), before.height())
+            self._view.set_images(before, after, photo_scale=photo_scale)
             self._adjustments_panel.set_preview(after)
 
     def _on_preview_error(self, message: str) -> None:

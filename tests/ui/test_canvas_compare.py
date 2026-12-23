@@ -258,3 +258,18 @@ def test_drop_zone_click_requests_open(qtbot: QtBot) -> None:
 
     assert zone.card.width() <= 640
     assert not zone.grab().isNull()
+
+
+def test_split_follows_the_divider_on_a_reduced_preview(qtbot: QtBot) -> None:
+    canvas, before, after = _canvas(qtbot)
+    canvas.set_images(before, after, photo_scale=4.0)
+    canvas.set_compare_mode(CompareMode.SPLIT)
+
+    canvas._set_split_from_x(canvas.viewport().width() / 4)
+
+    assert canvas.split_position() == pytest.approx(0.2, abs=0.03)
+    image = canvas.viewport().grab().toImage()
+    y = image.height() // 3
+    divider = image.width() // 4
+    assert image.pixelColor(divider - 12, y) == QColor(*_RED)
+    assert image.pixelColor(divider + 12, y) == QColor(*_GREEN)

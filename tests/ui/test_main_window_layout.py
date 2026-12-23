@@ -219,6 +219,16 @@ def test_zoom_buttons_drive_the_canvas(qtbot: QtBot, window: MainWindow) -> None
     assert window._zoom_label.text() == f"Zoom {round(window._view.transform_scale() * 100)}%"
 
 
+def test_zoom_percentage_refers_to_the_full_photo(qtbot: QtBot, window: MainWindow) -> None:
+    window.set_image(_image(3200, 1600))
+    _wait_for_preview(qtbot, window)
+
+    window._zoom_100_action.trigger()
+
+    assert window._zoom_label.text() == "Zoom 100%"
+    assert window._view.sceneRect().width() == pytest.approx(3200)
+
+
 def test_crop_preset_sets_a_centred_crop_on_the_recipe(qtbot: QtBot, window: MainWindow) -> None:
     window.set_image(_image(300, 200))
     square = next(b for b in window.findChildren(QPushButton) if b.text() == "1:1")
