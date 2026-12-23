@@ -25,7 +25,7 @@ A desktop photo editor in Python where an "Analyze" button diagnoses what is wro
 | Data models | Pydantic v2 | Typed recipe schema, validates AI output |
 | AI: problem detection | Lightweight neural network on ONNX Runtime | Runs offline; photos never leave the computer |
 | AI: heavy fixes (later) | ONNX Runtime models (denoise, upscale, segmentation) | Runs offline, no PyTorch dependency at runtime |
-| Quality | Ruff, Pyright, pytest, pytest-qt | Fast lint, types, UI tests |
+| Quality | Ruff, ty, pytest, pytest-qt | Fast lint, types, UI tests |
 | Packaging | PyInstaller (or Briefcase) | Single-folder app for macOS/Windows |
 
 ## Architecture
@@ -79,7 +79,7 @@ photo-ai-editor/
 
 Goal: an empty but runnable app window, with Cursor already knowing the architecture and conventions, before any feature work. Do steps 0.1–0.4 by hand; let Cursor's agent do 0.5 onward.
 
-**Exit gate:** `uv run photoai` opens a blank window; `uv run pytest`, `ruff check` and `pyright` all pass; rules show up in Cursor Settings › Rules.
+**Exit gate:** `uv run photoai` opens a blank window; `uv run pytest`, `ruff check` and `ty check` all pass; rules show up in Cursor Settings › Rules.
 
 - [x] **0.1 Install Cursor** from cursor.com, sign in, and import your VS Code settings/extensions when prompted. Install the Python extension (Cursor ships its own fork; accept the suggested one).
 - [x] **0.2 Configure Cursor** — Settings › Models: pick one strong model for Plan mode and a fast one for small edits. Turn on Privacy Mode if you'd rather your code isn't retained. Learn the four modes: **Agent** (edits files), **Ask** (read-only, for learning the codebase), **Plan** (researches, asks questions, writes a reviewable plan, then builds), **Debug** (runtime evidence for tricky bugs). `Shift+Tab` cycles them.
@@ -102,7 +102,7 @@ and proposes an editable recipe of non-destructive fixes.
 - Run: `uv run photoai`
 - Test: `uv run pytest -q`
 - Lint/format: `uv run ruff check --fix . && uv run ruff format .`
-- Types: `uv run pyright`
+- Types: `uv run ty check`
 
 ## Architecture (dependency direction: ui -> ai/analysis -> core)
 - `core/`: image I/O, ops, Recipe model, pipeline. NO Qt imports.
@@ -162,12 +162,12 @@ alwaysApply: false
 ```
 Read @AGENTS.md. Set up the project skeleton:
 1. pyproject.toml: Python 3.15, deps pyside6, numpy, opencv-python-headless, pillow, pydantic;
-   dev deps pytest, pytest-qt, ruff, pyright. Console script `photoai = photoai.app:main`.
+   dev deps pytest, pytest-qt, ruff, ty. Console script `photoai = photoai.app:main`.
 2. Create the folder structure from AGENTS.md with empty __init__.py files.
 3. app.py: a QMainWindow titled "Photo AI Editor", 1280x800, with an empty central widget.
-4. Configure ruff (line length 100, isort) and pyright (strict for core/).
+4. Configure ruff (line length 100, isort) and ty.
 5. One smoke test that the window opens (pytest-qt).
-6. A GitHub Actions workflow running ruff, pyright and pytest on push.
+6. A GitHub Actions workflow running ruff, ty and pytest on push.
 Run the tests and linters and fix any failures before finishing.
 ```
 

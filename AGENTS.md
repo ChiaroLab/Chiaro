@@ -28,6 +28,6 @@
  
 ### Before finishing a change
 - Keep the diff focused: no unrelated refactors or reformatting.
-- Run lint/format, types and tests (see Commands) and fix what fails.
+- Run lint/format, types and tests (see Commands in `docs/development.md`) and fix what fails.
 - Don't silence a lint or type error without a comment giving the reason.
  
