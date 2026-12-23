@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage
 
 from photoai.core.image_io import ImageData, MetadataPolicy, load, save, to_uint8
 from photoai.core.pipeline import Renderer
@@ -27,12 +27,12 @@ class WorkerSignals(QObject):
 class RenderPreviewSignals(QObject):
     """Signals emitted by preview render workers."""
 
-    finished = Signal(int, object, object)  # generation, before QPixmap, after QPixmap
+    finished = Signal(int, object, object)  # generation, before QImage, after QImage
     error = Signal(str)
 
 
-def pixels_to_pixmap(pixels: npt.NDArray[np.floating]) -> QPixmap:
-    """Convert float32 RGB [0, 1] pixels to a QPixmap."""
+def pixels_to_qimage(pixels: npt.NDArray[np.floating]) -> QImage:
+    """Convert float32 RGB [0, 1] pixels to a QImage, which is safe to build in a worker."""
     if pixels.ndim != 3 or pixels.shape[2] != 3:
         msg = f"Expected HxWx3 RGB array, got shape {pixels.shape}"
         raise ValueError(msg)
@@ -40,14 +40,14 @@ def pixels_to_pixmap(pixels: npt.NDArray[np.floating]) -> QPixmap:
     uint8 = to_uint8(pixels)
     height, width, _ = uint8.shape
     bytes_per_line = 3 * width
-    qimage = QImage(
+    # The copy owns its pixels; the original only borrows the array's buffer.
+    return QImage(
         uint8.data,
         width,
         height,
         bytes_per_line,
         QImage.Format.Format_RGB888,
     ).copy()
-    return QPixmap.fromImage(qimage)
 
 
 class LoadImageJob(QRunnable):
@@ -112,7 +112,7 @@ class SaveImageJob(QRunnable):
 
 
 class RenderPreviewJob(QRunnable):
-    """Render before/after preview pixmaps on a worker thread."""
+    """Render before/after preview images on a worker thread."""
 
     def __init__(
         self,
@@ -146,8 +146,8 @@ class RenderPreviewJob(QRunnable):
             pixels = self.image.pixels
             before_pixels = self.renderer.preview_base(pixels)
             after_pixels = self.renderer.render(pixels, self.recipe, preview=True)
-            before = pixels_to_pixmap(before_pixels)
-            after = pixels_to_pixmap(after_pixels)
+            before = pixels_to_qimage(before_pixels)
+            after = pixels_to_qimage(after_pixels)
         except Exception as exc:  # noqa: BLE001 — surface any render failure to UI
             logger.exception("RenderPreviewJob failed generation=%d", self.generation)
             self.signals.error.emit(str(exc))

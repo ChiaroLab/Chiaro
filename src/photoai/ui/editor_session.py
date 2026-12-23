@@ -5,7 +5,7 @@ from contextlib import contextmanager
 
 import shiboken6
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImage, QPixmap
 
 from photoai.core.history import History
 from photoai.core.image_io import ImageData
@@ -244,14 +244,15 @@ class EditorSession(QObject):
                 generation,
                 self._generation,
             )
-        elif isinstance(before, QPixmap) and isinstance(after, QPixmap):
+        elif isinstance(before, QImage) and isinstance(after, QImage):
             logger.info(
                 "Preview ready generation=%d size=%sx%s",
                 generation,
                 after.width(),
                 after.height(),
             )
-            self.preview_ready.emit(before, after)
+            # Qt allows pixmaps only on the main thread, so the worker sends images.
+            self.preview_ready.emit(QPixmap.fromImage(before), QPixmap.fromImage(after))
 
         if pending:
             self._render_preview()

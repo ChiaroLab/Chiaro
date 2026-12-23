@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import Qt, QThread, QThreadPool
 from PySide6.QtGui import QPixmap
 from pytestqt.qtbot import QtBot
 
@@ -11,6 +11,19 @@ from photoai.core.image_io import load
 from photoai.ui.editor_session import EditorSession
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "images" / "01_good.jpg"
+
+
+def test_preview_pixmaps_are_built_on_the_main_thread(qtbot: QtBot) -> None:
+    session = EditorSession()
+    threads: list[QThread] = []
+    session.preview_ready.connect(
+        lambda *_: threads.append(QThread.currentThread()), Qt.ConnectionType.DirectConnection
+    )
+
+    with qtbot.waitSignal(session.preview_ready, timeout=10_000):
+        session.set_source(load(_FIXTURE))
+
+    assert threads == [session.thread()]
 
 
 def test_set_source_emits_preview_ready(qtbot: QtBot) -> None:
