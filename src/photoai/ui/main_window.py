@@ -325,6 +325,7 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         self._session.preview_ready.connect(self._on_preview_ready)
+        self._session.full_ready.connect(self._view.set_full_images)
         self._session.error.connect(self._on_preview_error)
 
         self._session.recipe_changed.connect(self._adjustments_panel.show_recipe)
@@ -341,6 +342,7 @@ class MainWindow(QMainWindow):
         self._top_bar.zoom_in_requested.connect(self._view.zoom_in)
         self._top_bar.zoom_out_requested.connect(self._view.zoom_out)
         self._view.zoom_changed.connect(self._on_zoom_changed)
+        self._view.full_detail_wanted.connect(self._session.set_full_detail)
 
         self._drop_zone.open_requested.connect(self.open_image)
         self._checklist.open_requested.connect(self.open_image)

@@ -229,6 +229,23 @@ def test_zoom_percentage_refers_to_the_full_photo(qtbot: QtBot, window: MainWind
     assert window._view.sceneRect().width() == pytest.approx(3200)
 
 
+def test_100_percent_shows_the_exact_pixels_of_the_photo(qtbot: QtBot, window: MainWindow) -> None:
+    levels = np.random.default_rng(0).integers(0, 256, (1700, 3200, 3))
+    window.set_image(ImageData(pixels=(levels / 255).astype(np.float32)))
+    _wait_for_preview(qtbot, window)
+    view = window._view
+
+    window._zoom_100_action.trigger()
+    qtbot.waitUntil(lambda: view.current_pixmap().width() == 3200, timeout=10_000)
+
+    shown = view.viewport().grab().toImage()
+    corner = view.mapToScene(QPoint(0, 0)).toPoint()
+    for offset in (50, 111, 300):
+        color = shown.pixelColor(offset, offset)
+        expected = levels[corner.y() + offset, corner.x() + offset]
+        assert [color.red(), color.green(), color.blue()] == expected.tolist()
+
+
 def test_crop_preset_sets_a_centred_crop_on_the_recipe(qtbot: QtBot, window: MainWindow) -> None:
     window.set_image(_image(300, 200))
     square = next(b for b in window.findChildren(QPushButton) if b.text() == "1:1")

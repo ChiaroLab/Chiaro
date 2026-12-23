@@ -27,7 +27,7 @@ class WorkerSignals(QObject):
 class RenderPreviewSignals(QObject):
     """Signals emitted by preview render workers."""
 
-    finished = Signal(int, object, object)  # generation, before QImage, after QImage
+    finished = Signal(int, object, object)  # generation or version, before QImage, after QImage
     error = Signal(str)
 
 
@@ -161,3 +161,29 @@ class RenderPreviewJob(QRunnable):
             after.height(),
         )
         self.signals.finished.emit(self.generation, before, after)
+
+
+class RenderFullJob(QRunnable):
+    """Render before/after images of the whole photo at full size on a worker thread."""
+
+    def __init__(
+        self, image: ImageData, recipe: Recipe, *, version: int, include_before: bool
+    ) -> None:
+        super().__init__()
+        self.image = image
+        self.recipe = recipe
+        self.version = version
+        self.include_before = include_before
+        self.signals = RenderPreviewSignals()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            pixels = self.image.pixels
+            before = pixels_to_qimage(pixels) if self.include_before else None
+            after = pixels_to_qimage(Renderer().render(pixels, self.recipe, preview=False))
+        except Exception as exc:  # noqa: BLE001 — surface any render failure to UI
+            logger.exception("RenderFullJob failed version=%d", self.version)
+            self.signals.error.emit(str(exc))
+            return
+        self.signals.finished.emit(self.version, before, after)
