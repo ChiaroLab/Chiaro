@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from typing import Final
 
-from PySide6.QtCore import QLocale, QMimeData, Qt, QThreadPool
+from PySide6.QtCore import QLocale, QMimeData, Qt, QThreadPool, QTimer
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from photoai.core.image_io import ImageData
 from photoai.core.ops.rotate import rotated_size
+from photoai.core.recipe import Recipe
 from photoai.core.sidecar import load_recipe, save_recipe
 from photoai.exceptions import SidecarError
 from photoai.log import get_logger
@@ -70,6 +71,7 @@ class MainWindow(QMainWindow):
 
         self._image: ImageData | None = None
         self._image_path: Path | None = None
+        self._saved_recipe: Recipe | None = None
         self._busy = False
         self._pool = QThreadPool.globalInstance()
         # Retain I/O jobs until signals fire (same lifetime issue as preview jobs).
@@ -131,6 +133,7 @@ class MainWindow(QMainWindow):
                 self._apply_crop_preset(preset)
         # Undo must not cross photos, nor undo the preset recompute above.
         self._session.reset_history()
+        self._saved_recipe = self._session.recipe
         self._save_action.setEnabled(True)
         self._save_edits_action.setEnabled(path is not None)
         self._set_photo_loaded(True)
@@ -150,17 +153,29 @@ class MainWindow(QMainWindow):
         self._session.set_recipe(saved)
         return True
 
-    def save_edits(self) -> None:
-        """Write the current recipe to the photo's sidecar file."""
+    def save_edits(self) -> bool:
+        """Write the current recipe to the photo's sidecar file; return whether it was saved."""
         if self._image_path is None:
-            return
+            return False
+        recipe = self._session.recipe
         try:
-            save_recipe(self._image_path, self._session.recipe)
+            save_recipe(self._image_path, recipe)
         except SidecarError as exc:
             logger.error("Saving edits failed: %s", exc)
             QMessageBox.critical(self, "Save edits", str(exc))
-            return
+            return False
+        self._saved_recipe = recipe
         self._toast.show_message("Saved edits")
+        return True
+
+    def _may_discard_edits(self) -> bool:
+        """Offer to save unsaved edits; return False when the user wants to keep editing."""
+        if self._image_path is None or self._session.recipe == self._saved_recipe:
+            return True
+        answer = _ask_to_save_edits(self, self._image_path.name)
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_edits()
+        return answer == QMessageBox.StandardButton.Discard
 
     def open_image(self) -> None:
         """Prompt for a path and load it in a worker."""
@@ -174,7 +189,11 @@ class MainWindow(QMainWindow):
         )
         if not path_str:
             return
-        self._start_load(Path(path_str))
+        self._open_path(Path(path_str))
+
+    def _open_path(self, path: Path) -> None:
+        if not self._busy and self._may_discard_edits():
+            self._start_load(path)
 
     def save_image_as(self) -> None:
         """Ask for export options and a destination, then save in a worker."""
@@ -484,11 +503,33 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         event.acceptProposedAction()
-        self._start_load(path)
+        # The app the photo was dragged from waits for this handler, so prompt after it returns.
+        QTimer.singleShot(0, self, lambda: self._open_path(path))
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt override
+        if not self._may_discard_edits():
+            event.ignore()
+            return
         self._pool.waitForDone(1000)
         super().closeEvent(event)
+
+
+def _ask_to_save_edits(parent: QWidget, photo_name: str) -> QMessageBox.StandardButton:
+    """Ask what to do with unsaved edits; closing the prompt counts as Cancel."""
+    buttons = QMessageBox.StandardButton
+    box = QMessageBox(
+        QMessageBox.Icon.Warning,
+        "Unsaved edits",
+        f"Save your edits to {photo_name}?",
+        buttons.Save | buttons.Discard | buttons.Cancel,
+        parent,
+    )
+    box.setInformativeText(
+        "If you don't save, your edits will be lost. The photo itself is never changed."
+    )
+    box.button(buttons.Discard).setText("Don't save")
+    box.setDefaultButton(buttons.Save)
+    return buttons(box.exec())
 
 
 def _ensure_suffix(path: Path, selected_filter: str) -> Path:

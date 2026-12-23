@@ -119,7 +119,7 @@ cannot be used is ignored.
 | --- | --- |
 | Name | Photo file name plus `.photoai.json`, for example `beach.jpg.photoai.json` |
 | Location | Same folder as the photo |
-| Written | Only by **Save edits** |
+| Written | By **Save edits**, or by **Save** when Chiaro asks about unsaved edits |
 | Read | When the photo is opened |
 | Contents | Slider values and crop, as JSON; no image data |
 
