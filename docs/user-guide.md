@@ -10,8 +10,7 @@ How to install and use Chiaro with the features available today.
 - Compare before and after, side by side or by holding `\`
 - Export to JPEG, PNG, or TIFF (with a JPEG quality slider)
 
-The AI checklist on the left is shown, but **Analyze photo** is not available
-yet.
+Photo analysis with suggested fixes is not available yet.
 
 ## Requirements
 
