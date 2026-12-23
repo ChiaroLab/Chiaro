@@ -39,7 +39,7 @@ def _manual_apply(
         if not step.enabled:
             continue
         out = get(step.op).func(out, **step.params)
-    return out
+    return np.clip(out, 0.0, 1.0)
 
 
 def test_render_applies_enabled_steps_in_order(sample_img: npt.NDArray[np.float32]) -> None:
@@ -282,3 +282,67 @@ def test_sharpened_preview_matches_the_full_render(
 
     mean_error = float(np.mean(np.abs(preview - downscale_for_preview(full))))
     assert mean_error < 1 / 255
+
+
+def _gray_pixels(*values: float) -> npt.NDArray[np.float32]:
+    return np.repeat(np.array(values, dtype=np.float32)[np.newaxis, :, np.newaxis], 3, axis=2)
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_lowering_highlights_recovers_detail_lost_to_brightening(preview: bool) -> None:
+    img = _gray_pixels(0.6, 0.8, 0.95)
+    recipe = Recipe(
+        steps=[
+            Step(op="exposure", params={"ev": 1.0}),
+            Step(op="highlights", params={"amount": -100}),
+        ]
+    )
+
+    tones = Renderer().render(img, recipe, preview=preview)[0, :, 0]
+
+    assert np.all(np.diff(tones) > 1 / 255)
+    assert float(tones.max()) < 1.0
+
+
+@pytest.mark.parametrize(
+    ("op", "param"),
+    [
+        ("contrast", "amount"),
+        ("shadows", "amount"),
+        ("white_balance", "temperature"),
+        ("saturation", "amount"),
+        ("vibrance", "amount"),
+    ],
+)
+@pytest.mark.parametrize("value", [-20, 20])
+def test_tonal_ops_keep_detail_above_white(op: str, param: str, value: float) -> None:
+    out = get(op).func(_gray_pixels(1.2, 1.6, 1.9), **{param: value})
+
+    assert np.all(np.diff(out[0].mean(axis=1)) > 1 / 255)
+    assert float(out.max()) > 1.0
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_rendered_pixels_stay_in_range(sample_img: npt.NDArray[np.float32], preview: bool) -> None:
+    recipe = Recipe(
+        steps=[
+            Step(op="exposure", params={"ev": 1.0}),
+            Step(op="saturation", params={"amount": 100}),
+        ]
+    )
+
+    out = Renderer().render(sample_img, recipe, preview=preview)
+
+    assert out.dtype == np.float32
+    assert float(out.min()) >= 0.0
+    assert float(out.max()) <= 1.0
+
+
+def test_sharpening_halos_do_not_grow_with_values_above_white() -> None:
+    edge = np.full((9, 18, 3), 0.3, dtype=np.float32)
+    edge[:, 9:] = 3.0
+    sharpen = get("sharpen").func
+
+    out = sharpen(edge, amount=100, radius=1.0)
+
+    np.testing.assert_array_equal(out, sharpen(np.minimum(edge, 1.0), amount=100, radius=1.0))

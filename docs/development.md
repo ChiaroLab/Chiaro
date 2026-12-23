@@ -61,7 +61,8 @@ Dependency direction is **ui → ai/analysis → core**. `core/` must not import
 | `ai/`       | Local AI detection + advisor (placeholder)        |
 | `ui/`       | Qt widgets; heavy work in `ui/workers.py`         |
 
-Images are float32 NumPy arrays, RGB, range `[0, 1]`, shape `(H, W, 3)`.
+Images are float32 NumPy arrays, RGB, range `[0, 1]`, shape `(H, W, 3)`. Between ops, values
+can exceed 1 so that later ops can recover them; `Renderer` clips the result.
 
 Every op is a pure function `op(img, **params) -> img`, registered in
 `core/registry.py` with param min/max/default/step.
@@ -91,7 +92,7 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 1. Create `src/photoai/core/ops/<name>.py` with a pure function, a `Param` tuple,
    and a `register()` that calls `register_op(...)`. See
    [`exposure.py`](../src/photoai/core/ops/exposure.py) as a template.
-2. Clip output to `[0, 1]`. Do not mutate the input array (return a copy or a new
+2. Clip values below 0, but keep values above 1. Do not mutate the input array (return a copy or a new
    array). Default params should be a no-op.
 3. Import and list the op in [`ops/__init__.py`](../src/photoai/core/ops/__init__.py)
    (`_BUILTIN_OPS` and exports). Importing the package registers builtins.

@@ -3,7 +3,7 @@
 import numpy as np
 import numpy.typing as npt
 
-from photoai.core.ops._color import clip01
+from photoai.core.ops._color import clip_negative
 from photoai.core.recipe import Param
 from photoai.core.registry import register_op
 
@@ -23,7 +23,7 @@ def contrast(
         return img.copy()
     k = (float(amount) / 100.0) * _MAX_CURVE_STRENGTH
     mid = img - _MID_GRAY
-    return clip01(_MID_GRAY + mid * (1.0 + k) / (1.0 + abs(k) * 2.0 * np.abs(mid)))
+    return clip_negative(_MID_GRAY + mid * (1.0 + k) / (1.0 + abs(k) * 2.0 * np.abs(mid)))
 
 
 def register() -> None:

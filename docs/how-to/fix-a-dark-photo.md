@@ -12,11 +12,11 @@ bright areas.
    - If only some areas are dark, such as a face against a bright sky, raise
      **Shadows** and leave **Brightness** alone.
 3. Watch the right edge of the histogram as you raise **Brightness**. If a tall bar
-   appears there, bright areas are turning pure white. Lower **Brightness** until the
-   bar shrinks, then raise **Shadows** to make up the difference.
+   appears there, bright areas are turning pure white. Lower **Highlights** until the
+   bar shrinks.
 
-   Lowering **Highlights** does not bring that detail back: it only darkens areas that
-   have already turned white.
+   This brings back detail lost to brightening. Areas that were already pure white in
+   the original photo turn gray instead, because they contain no detail.
 4. If the photo now looks flat or gray, raise **Contrast** a little, for example to
    `+10`.
 5. If the colors look weak, raise **Vibrance**.

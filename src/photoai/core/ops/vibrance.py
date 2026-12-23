@@ -3,7 +3,7 @@
 import numpy as np
 import numpy.typing as npt
 
-from photoai.core.ops._color import clip01, luma
+from photoai.core.ops._color import clip_negative, luma
 from photoai.core.recipe import Param
 from photoai.core.registry import register_op
 
@@ -23,7 +23,7 @@ def vibrance(
     sat = np.clip(chroma / 0.5, 0.0, 1.0)
     weight = (1.0 - sat) ** 1.2
     factor = 1.0 + (float(amount) / 100.0) * weight
-    return clip01(y + (img - y) * factor)
+    return clip_negative(y + (img - y) * factor)
 
 
 def register() -> None:

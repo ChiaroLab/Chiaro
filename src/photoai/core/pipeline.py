@@ -58,6 +58,11 @@ def _apply_step(
     return registered.func(img, **params)
 
 
+def _clipped_copy(img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+    """Return a copy limited to [0, 1]; ops may leave recoverable values above 1."""
+    return np.clip(img, 0.0, 1.0).astype(np.float32, copy=False)
+
+
 class Renderer:
     """Applies recipe steps; caches preview base and per-step preview results."""
 
@@ -82,7 +87,7 @@ class Renderer:
         *,
         preview: bool = True,
     ) -> npt.NDArray[np.float32]:
-        """Apply enabled steps of ``recipe`` in order.
+        """Apply enabled steps of ``recipe`` in order and clip the result to [0, 1].
 
         When ``preview`` is True, operate on a cached downscaled copy (long edge
         ~1600 px) and reuse per-step results until the first changed step.
@@ -109,9 +114,7 @@ class Renderer:
         out: npt.NDArray[np.float32] = img
         for step in recipe.steps:
             out = _apply_step(out, step)
-        if out is img:
-            return np.array(img, dtype=np.float32, copy=True)
-        return np.asarray(out, dtype=np.float32)
+        return _clipped_copy(out)
 
     def _bind_preview_source(self, img: npt.NDArray[np.float32]) -> None:
         if self._source is img:
@@ -160,6 +163,4 @@ class Renderer:
             self._fingerprints.append(fingerprints[index])
             self._results.append(current)
 
-        if not self._results:
-            return np.array(self._preview_base, dtype=np.float32, copy=True)
-        return np.array(self._results[-1], dtype=np.float32, copy=True)
+        return _clipped_copy(current)
