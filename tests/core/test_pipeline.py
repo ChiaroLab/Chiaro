@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 import numpy.typing as npt
 import pytest
@@ -260,3 +261,24 @@ def test_toggling_enabled_invalidates_from_that_step() -> None:
 
     clear_registry()
     ensure_ops_registered()
+
+
+@pytest.fixture(scope="module")
+def textured_img() -> npt.NDArray[np.float32]:
+    """Photo-like fine detail at twice the preview's size."""
+    noise = np.random.default_rng(1).random((2400, 3200, 3), dtype=np.float32)
+    texture = cv2.GaussianBlur(noise, (0, 0), 2.0)
+    return cv2.normalize(texture, None, 0.0, 1.0, cv2.NORM_MINMAX)
+
+
+@pytest.mark.parametrize("radius", [0.5, 1.0, 3.0])
+def test_sharpened_preview_matches_the_full_render(
+    textured_img: npt.NDArray[np.float32], radius: float
+) -> None:
+    recipe = Recipe(steps=[Step(op="sharpen", params={"amount": 150, "radius": radius})])
+
+    preview = Renderer().render(textured_img, recipe, preview=True)
+    full = Renderer().render(textured_img, recipe, preview=False)
+
+    mean_error = float(np.mean(np.abs(preview - downscale_for_preview(full))))
+    assert mean_error < 1 / 255
