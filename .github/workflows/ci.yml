@@ -37,3 +37,24 @@ jobs:
 
       - name: Pytest
         run: uv run pytest -q
+
+  check-windows:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    # Ruff runs only in `check`: its results do not depend on the platform.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync dependencies
+        run: uv sync --all-groups
+
+      - name: ty
+        run: uv run ty check
+
+      - name: Pytest
+        run: uv run pytest -q
