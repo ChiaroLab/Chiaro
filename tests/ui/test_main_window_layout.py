@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence
 from PySide6.QtWidgets import (
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 from pytestqt.qtbot import QtBot
 
-from photoai.core.image_io import ImageData, load
+from photoai.core.image_io import ImageData, MetadataPolicy, load
 from photoai.ui.canvas import CompareMode
 from photoai.ui.empty_state import DropZone
 from photoai.ui.export_dialog import ExportDialog, ExportOptions
@@ -26,6 +27,7 @@ from photoai.ui.panels.ai_checklist import ChecklistState
 from photoai.ui.panels.histogram import HistogramWidget
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "images" / "01_good.jpg"
+_GPS_IFD = 0x8825
 
 
 @pytest.fixture
@@ -485,3 +487,32 @@ def test_export_onto_the_open_photo_is_refused(
 
     assert len(warnings) == 1
     assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("policy", "has_location"),
+    [(MetadataPolicy.NO_LOCATION, False), (MetadataPolicy.KEEP_ALL, True)],
+)
+def test_export_follows_the_chosen_metadata_policy(  # noqa: PLR0913 — fixtures and parameters
+    qtbot: QtBot,
+    window: MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    policy: MetadataPolicy,
+    has_location: bool,
+) -> None:
+    exif = Image.Exif()
+    exif.get_ifd(_GPS_IFD)[1] = "N"
+    source = tmp_path / "source.jpg"
+    Image.new("RGB", (24, 16)).save(source, exif=exif)
+    window.set_image(load(source), source)
+    target = tmp_path / "out.jpg"
+    _choose_export_path(monkeypatch, target)
+    options = ExportOptions(name="out", suffix=".jpg", quality=90, metadata=policy)
+    monkeypatch.setattr(ExportDialog, "options", lambda _self: options)
+
+    window.save_image_as()
+    qtbot.waitUntil(lambda: window._toast.text() == "Exported out.jpg", timeout=10_000)
+
+    with Image.open(target) as exported:
+        assert bool(exported.getexif().get_ifd(_GPS_IFD)) is has_location

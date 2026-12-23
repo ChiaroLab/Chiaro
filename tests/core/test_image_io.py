@@ -8,6 +8,7 @@ from PIL import Image
 
 from photoai.core.image_io import (
     ImageData,
+    MetadataPolicy,
     _exif_bytes_with_normal_orientation,
     load,
     save,
@@ -139,3 +140,64 @@ def test_failed_save_keeps_the_existing_file(tmp_path: Path) -> None:
 
     assert target.read_bytes() == b"precious"
     assert list(tmp_path.iterdir()) == [target]
+
+
+_LOCATION_MARKER = b"Springfield"
+
+
+def _photo_with_location(tmp_path: Path) -> ImageData:
+    """Load a JPEG that names its location in every EXIF field that can hold one."""
+    exif = Image.Exif()
+    exif[0x010F] = "PhotoAITestMake"
+    exif[0x02BC] = b"<xmp>" + _LOCATION_MARKER  # XMP
+    exif[0x83BB] = b"IPTC" + _LOCATION_MARKER
+    exif[0x8649] = b"8BIM" + _LOCATION_MARKER  # Photoshop
+    exif.get_ifd(0x8769)[0x927C] = b"Note" + _LOCATION_MARKER  # camera maker note
+    exif.get_ifd(0x8825)[1] = "N"
+    exif.get_ifd(0x8825)[2] = (45.0, 4.0, 0.0)
+    path = tmp_path / "source.jpg"
+    Image.new("RGB", (12, 8)).save(path, exif=exif, icc_profile=b"test-profile")
+    return load(path)
+
+
+@pytest.mark.parametrize("suffix", [".jpg", ".png", ".tif"])
+def test_no_location_policy_removes_every_trace_of_the_location(
+    tmp_path: Path, suffix: str
+) -> None:
+    out = tmp_path / f"out{suffix}"
+
+    save(out, _photo_with_location(tmp_path), metadata=MetadataPolicy.NO_LOCATION)
+
+    assert _LOCATION_MARKER not in out.read_bytes()
+    with Image.open(out) as exported:
+        assert not exported.getexif().get_ifd(0x8825)
+        assert exported.getexif().get(0x010F) == "PhotoAITestMake"
+
+
+def test_keep_all_policy_keeps_the_location(tmp_path: Path) -> None:
+    out = tmp_path / "out.jpg"
+
+    save(out, _photo_with_location(tmp_path), metadata=MetadataPolicy.KEEP_ALL)
+
+    with Image.open(out) as exported:
+        assert exported.getexif().get_ifd(0x8825)[2] == (45.0, 4.0, 0.0)
+
+
+def test_none_policy_keeps_only_the_color_profile(tmp_path: Path) -> None:
+    out = tmp_path / "out.jpg"
+
+    save(out, _photo_with_location(tmp_path), metadata=MetadataPolicy.NONE)
+
+    with Image.open(out) as exported:
+        assert not exported.getexif()
+        assert exported.info["icc_profile"] == b"test-profile"
+
+
+def test_unreadable_exif_is_dropped_when_location_must_go(tmp_path: Path) -> None:
+    out = tmp_path / "out.jpg"
+    pixels = np.zeros((4, 4, 3), dtype=np.float32)
+    image = ImageData(pixels=pixels, exif=b"Exif\x00\x00garbage" + _LOCATION_MARKER)
+
+    save(out, image, metadata=MetadataPolicy.NO_LOCATION)
+
+    assert _LOCATION_MARKER not in out.read_bytes()

@@ -2,6 +2,7 @@
 
 import struct
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,8 +20,20 @@ _TIFF_SUFFIXES = {".tif", ".tiff"}
 _SUPPORTED_SUFFIXES = _JPEG_SUFFIXES | _PNG_SUFFIXES | _TIFF_SUFFIXES
 
 _ORIENTATION_TAG = 0x0112
+_EXIF_IFD_TAG = 0x8769
+_MAKER_NOTE_TAG = 0x927C
+# Blocks that can name the place a photo was taken: GPS, XMP, IPTC and Photoshop.
+_LOCATION_TAGS = (0x8825, 0x02BC, 0x83BB, 0x8649)
 _EXIF_ERRORS = (OSError, SyntaxError, TypeError, ValueError, struct.error)
 _UINT8_MAX = 255.0
+
+
+class MetadataPolicy(Enum):
+    """Which EXIF data an export keeps; the color profile is always kept."""
+
+    KEEP_ALL = "keep_all"
+    NO_LOCATION = "no_location"
+    NONE = "none"
 
 
 @dataclass(frozen=True)
@@ -66,8 +79,9 @@ def save(
     image: ImageData | npt.NDArray[np.floating],
     *,
     quality: int = 95,
+    metadata: MetadataPolicy = MetadataPolicy.KEEP_ALL,
 ) -> None:
-    """Save float32 RGB to JPEG/PNG/TIFF; preserve EXIF/ICC when available.
+    """Save float32 RGB to JPEG/PNG/TIFF with its ICC profile and the EXIF ``metadata`` allows.
 
     An existing file at ``path`` is replaced only once the new one is complete.
     """
@@ -79,6 +93,7 @@ def save(
         raise ValueError(msg)
 
     pixels, exif, icc_profile = _unpack(image)
+    exif = _exif_allowed_by(metadata, exif)
 
     if pixels.ndim != 3 or pixels.shape[2] != 3:
         msg = f"Expected HxWx3 RGB array, got shape {pixels.shape}"
@@ -126,6 +141,29 @@ def _write(
         pil_img.save(path, format="PNG", **save_kwargs)
     else:
         pil_img.save(path, format="TIFF", **save_kwargs)
+
+
+def _exif_allowed_by(policy: MetadataPolicy, exif: bytes | None) -> bytes | None:
+    if exif is None or policy is MetadataPolicy.NONE:
+        return None
+    if policy is MetadataPolicy.NO_LOCATION:
+        return _exif_without_location(exif)
+    return exif
+
+
+def _exif_without_location(exif_bytes: bytes) -> bytes | None:
+    """Return the EXIF block without location data, or None when it cannot be parsed."""
+    exif = Image.Exif()
+    try:
+        exif.load(exif_bytes)
+        for tag in _LOCATION_TAGS:
+            exif.pop(tag, None)
+        # Some cameras write place names into their private maker note.
+        exif.get_ifd(_EXIF_IFD_TAG).pop(_MAKER_NOTE_TAG, None)
+        return exif.tobytes()
+    except _EXIF_ERRORS:
+        logger.warning("Dropping EXIF whose location data cannot be removed", exc_info=True)
+        return None
 
 
 def _exif_bytes_with_normal_orientation(img: Image.Image) -> bytes | None:

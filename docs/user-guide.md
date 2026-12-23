@@ -65,17 +65,23 @@ canvas (fit-to-window by default).
 1. Click **Export** in the top bar (enabled after a successful open).
 2. Enter a file name and choose JPEG, PNG, or TIFF.
 3. For JPEG, set the quality from 10–100 (default 95).
-4. Click **Export** and pick the destination folder.
-5. Saving runs in the background. On success, a short confirmation appears at the
+4. Choose what information to keep in the file:
+   - **Keep metadata** (on): camera settings and date.
+   - **Keep location** (off): where the photo was taken. Leave it off for photos
+     you share.
+5. Click **Export** and pick the destination folder.
+6. Saving runs in the background. On success, a short confirmation appears at the
    bottom of the window.
 
 Your edits are applied to the full-resolution photo. The original is protected:
 Chiaro refuses to export onto the photo you have open.
 
-The Size and Keep metadata options are shown but not available yet: the photo is
-not resized, though cropping and straightening change its dimensions.
+The Size option is shown but not available yet: the photo is not resized, though
+cropping and straightening change its dimensions.
 
-EXIF and ICC profile data are preserved when the original image provided them.
+With **Keep location** off, Chiaro also removes the XMP, IPTC and camera maker
+notes stored in the EXIF data, because they can name a place. The color profile is
+always kept.
 
 **Shortcut:** Ctrl+Shift+S (Cmd+Shift+S on macOS).
 
