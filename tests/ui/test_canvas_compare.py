@@ -220,16 +220,6 @@ def test_zoom_steps_without_a_photo_do_nothing(qtbot: QtBot) -> None:
     assert canvas.transform_scale() == pytest.approx(1.0)
 
 
-def test_clear_images_drops_the_split_overlay(qtbot: QtBot) -> None:
-    canvas, _, _ = _canvas(qtbot)
-    canvas.set_compare_mode(CompareMode.SPLIT)
-
-    canvas.clear_images()
-
-    assert canvas.current_pixmap() is None
-    assert canvas.split_clip_rect().isEmpty()
-
-
 def test_scan_overlay_toggles_and_dims_the_photo(qtbot: QtBot) -> None:
     canvas, _, _ = _canvas(qtbot)
     canvas.zoom_100()

@@ -138,20 +138,6 @@ class Canvas(QGraphicsView):
         self._full_after = after
         self._apply_active_pixmap()
 
-    def clear_images(self) -> None:
-        """Remove displayed images and reset navigation state."""
-        self._before = None
-        self._after = None
-        self._photo_scale = 1.0
-        self._update_full_detail()
-        self._showing_before = False
-        self._fitted = False
-        self._last_size = None
-        self._item.setPixmap(QPixmap())
-        self._update_split_overlay()
-        self.resetTransform()
-        self.scene().setSceneRect(0, 0, 0, 0)
-
     def fit_to_window(self) -> None:
         """Scale the image to fit the viewport while keeping aspect ratio."""
         if self._item.pixmap().isNull():

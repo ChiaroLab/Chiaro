@@ -189,16 +189,6 @@ class EditorSession(QObject):
         self._history.reset(self._recipe)
         self._emit_history_changed()
 
-    def reset_param(self, op: str, name: str) -> None:
-        """Reset one param to its registry default."""
-        registered = get(op)
-        for param in registered.params:
-            if param.name == name:
-                self.set_param(op, name, param.default)
-                return
-        msg = f"Unknown param '{name}' for op '{op}'"
-        raise KeyError(msg)
-
     def _commit_to_history(self) -> None:
         self._history.commit(self._recipe)
         self._emit_history_changed()

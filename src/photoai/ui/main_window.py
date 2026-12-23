@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photoai.core.image_io import ImageData, LoadLoss
+from photoai.core.image_io import SUPPORTED_SUFFIXES, ImageData, LoadLoss
 from photoai.core.ops.rotate import rotated_size
 from photoai.core.recipe import Recipe
 from photoai.core.sidecar import load_recipe, save_recipe
@@ -43,8 +43,7 @@ from photoai.ui.top_bar import TopBar
 from photoai.ui.widgets.toast import Toast
 from photoai.ui.workers import LoadImageJob, SaveImageJob
 
-_IMAGE_FILTER = "Images (*.jpg *.jpeg *.png *.tif *.tiff)"
-_SUPPORTED_SUFFIXES: Final = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff"})
+_IMAGE_FILTER: Final = f"Images ({' '.join(f'*{suffix}' for suffix in sorted(SUPPORTED_SUFFIXES))})"
 _FORMAT_NAMES: Final = ("JPEG", "PNG", "TIFF")
 _SAVE_FILTER_BY_SUFFIX: Final = {
     ".jpg": "JPEG (*.jpg *.jpeg)",
@@ -596,7 +595,7 @@ def _dropped_image_path(mime: QMimeData) -> Path | None:
     if not url.isLocalFile():
         return None
     path = Path(url.toLocalFile())
-    if path.suffix.lower() not in _SUPPORTED_SUFFIXES or not path.is_file():
+    if path.suffix.lower() not in SUPPORTED_SUFFIXES or not path.is_file():
         return None
     return path
 

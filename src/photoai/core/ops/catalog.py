@@ -1,6 +1,6 @@
-"""Beginner UI catalog: groups and param visibility for adjustments panel."""
+"""Beginner UI catalog: op groups for the adjustments panel."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class OpCatalogEntry(BaseModel):
@@ -10,63 +10,19 @@ class OpCatalogEntry(BaseModel):
 
     op: str
     group: str
-    beginner_params: frozenset[str] = Field(default_factory=frozenset)
-    more_params: frozenset[str] = Field(default_factory=frozenset)
 
 
 def beginner_catalog() -> tuple[OpCatalogEntry, ...]:
     """Return catalog entries covering every basic op."""
     return (
-        OpCatalogEntry(
-            op="exposure",
-            group="Light",
-            beginner_params=frozenset({"ev"}),
-        ),
-        OpCatalogEntry(
-            op="contrast",
-            group="Light",
-            beginner_params=frozenset({"amount"}),
-        ),
-        OpCatalogEntry(
-            op="highlights",
-            group="Light",
-            more_params=frozenset({"amount"}),
-        ),
-        OpCatalogEntry(
-            op="shadows",
-            group="Light",
-            more_params=frozenset({"amount"}),
-        ),
-        OpCatalogEntry(
-            op="white_balance",
-            group="Color",
-            beginner_params=frozenset({"temperature"}),
-            more_params=frozenset({"tint"}),
-        ),
-        OpCatalogEntry(
-            op="saturation",
-            group="Color",
-            beginner_params=frozenset({"amount"}),
-        ),
-        OpCatalogEntry(
-            op="vibrance",
-            group="Color",
-            more_params=frozenset({"amount"}),
-        ),
-        OpCatalogEntry(
-            op="sharpen",
-            group="Detail",
-            beginner_params=frozenset({"amount"}),
-            more_params=frozenset({"radius"}),
-        ),
-        OpCatalogEntry(
-            op="rotate",
-            group="Geometry",
-            beginner_params=frozenset({"angle"}),
-        ),
-        OpCatalogEntry(
-            op="crop",
-            group="Geometry",
-            beginner_params=frozenset({"left", "top", "right", "bottom"}),
-        ),
+        OpCatalogEntry(op="exposure", group="Light"),
+        OpCatalogEntry(op="contrast", group="Light"),
+        OpCatalogEntry(op="highlights", group="Light"),
+        OpCatalogEntry(op="shadows", group="Light"),
+        OpCatalogEntry(op="white_balance", group="Color"),
+        OpCatalogEntry(op="saturation", group="Color"),
+        OpCatalogEntry(op="vibrance", group="Color"),
+        OpCatalogEntry(op="sharpen", group="Detail"),
+        OpCatalogEntry(op="rotate", group="Geometry"),
+        OpCatalogEntry(op="crop", group="Geometry"),
     )

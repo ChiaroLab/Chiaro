@@ -18,7 +18,7 @@ logger = get_logger(__name__)
 _JPEG_SUFFIXES = {".jpg", ".jpeg"}
 _PNG_SUFFIXES = {".png"}
 _TIFF_SUFFIXES = {".tif", ".tiff"}
-_SUPPORTED_SUFFIXES = _JPEG_SUFFIXES | _PNG_SUFFIXES | _TIFF_SUFFIXES
+SUPPORTED_SUFFIXES = frozenset(_JPEG_SUFFIXES | _PNG_SUFFIXES | _TIFF_SUFFIXES)
 
 _ORIENTATION_TAG = 0x0112
 _EXIF_IFD_TAG = 0x8769
@@ -217,8 +217,8 @@ def save(
     """
     path = Path(path)
     suffix = path.suffix.lower()
-    if suffix not in _SUPPORTED_SUFFIXES:
-        supported = ", ".join(sorted(_SUPPORTED_SUFFIXES))
+    if suffix not in SUPPORTED_SUFFIXES:
+        supported = ", ".join(sorted(SUPPORTED_SUFFIXES))
         msg = f"Unsupported image format '{suffix}'. Supported: {supported}"
         raise ValueError(msg)
 
