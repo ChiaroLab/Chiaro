@@ -41,7 +41,7 @@ def white_balance(
 
 
 def register() -> None:
-    register_op("white_balance", params=_PARAMS)(white_balance)
+    register_op("white_balance", params=_PARAMS, per_pixel=True)(white_balance)
 
 
 register()

@@ -26,6 +26,8 @@ _MAKER_NOTE_TAG = 0x927C
 # Blocks that can name the place a photo was taken: GPS, XMP, IPTC and Photoshop.
 _LOCATION_TAGS = (0x8825, 0x02BC, 0x83BB, 0x8649)
 _EXIF_ERRORS = (OSError, SyntaxError, TypeError, ValueError, struct.error)
+# Each pixel takes 12 bytes, and an export needs several copies of the photo.
+_MAX_PIXELS = 160_000_000
 _UINT8_MAX = 255.0
 _UINT16_MAX = 65535.0
 _GRAY_16_BIT_MODE_PREFIX = "I;16"  # Pillow adds a byte-order suffix, as in "I;16B"
@@ -54,6 +56,7 @@ def load(path: Path) -> ImageData:
     """Load JPEG/PNG/TIFF to float32 sRGB, honoring EXIF orientation and the color profile."""
     path = Path(path)
     with Image.open(path) as img:
+        _check_size(img)
         icc_profile = img.info.get("icc_profile")
         oriented = ImageOps.exif_transpose(img)
         # exif_transpose may return None in older Pillow; treat as no-op.
@@ -65,6 +68,15 @@ def load(path: Path) -> ImageData:
         pixels = _to_rgb_float32(_to_srgb(oriented, icc_profile) if icc_profile else oriented)
 
     return ImageData(pixels=pixels, exif=exif_bytes)
+
+
+def _check_size(img: Image.Image) -> None:
+    if img.width * img.height > _MAX_PIXELS:
+        msg = (
+            f"This photo is too large: {img.width} × {img.height} pixels. "
+            f"The limit is {_MAX_PIXELS // 1_000_000} megapixels."
+        )
+        raise ValueError(msg)
 
 
 def _to_srgb(img: Image.Image, icc_profile: bytes) -> Image.Image:
@@ -116,15 +128,16 @@ def _to_rgb_float32(img: Image.Image) -> npt.NDArray[np.float32]:
         # convert("RGB") would clip 16-bit values at 255 instead of scaling them.
         gray = np.asarray(img).astype(np.float32) / _UINT16_MAX
         return np.repeat(gray[..., np.newaxis], 3, axis=2)
-    arr = np.asarray(img.convert("RGB"), dtype=np.float32) / _UINT8_MAX
-    return np.clip(arr, 0.0, 1.0).astype(np.float32, copy=False)
+    pixels = np.asarray(img.convert("RGB")).astype(np.float32)
+    pixels /= _UINT8_MAX
+    return pixels
 
 
 def to_uint8(pixels: npt.NDArray[np.floating]) -> npt.NDArray[np.uint8]:
     """Convert float RGB in [0, 1] to a C-contiguous uint8 array."""
-    return np.ascontiguousarray(
-        np.clip(np.asarray(pixels) * _UINT8_MAX, 0, _UINT8_MAX).astype(np.uint8)
-    )
+    scaled = np.asarray(pixels) * _UINT8_MAX
+    np.clip(scaled, 0, _UINT8_MAX, out=scaled)
+    return np.ascontiguousarray(scaled.astype(np.uint8))
 
 
 def save(

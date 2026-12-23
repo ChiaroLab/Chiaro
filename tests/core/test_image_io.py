@@ -8,6 +8,7 @@ import numpy.typing as npt
 import pytest
 from PIL import Image, ImageCms
 
+from photoai.core import image_io
 from photoai.core.image_io import (
     ImageData,
     MetadataPolicy,
@@ -361,3 +362,15 @@ def test_export_is_tagged_as_srgb(tmp_path: Path, mode: str, suffix: str) -> Non
 
     with Image.open(out) as exported:
         assert _is_tagged_srgb(exported)
+
+
+def test_oversized_photo_is_refused_before_decoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "huge.png"
+    Image.new("RGB", (20, 10)).save(path)
+    monkeypatch.setattr(image_io, "_MAX_PIXELS", 199)
+    monkeypatch.setattr(Image.Image, "convert", lambda *_: pytest.fail("decoded the photo"))
+
+    with pytest.raises(ValueError, match="too large"):
+        load(path)

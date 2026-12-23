@@ -25,6 +25,7 @@ class RegisteredOp(BaseModel):
     name: str
     func: OpFn
     params: tuple[Param, ...]
+    per_pixel: bool = False
 
 
 _REGISTRY: dict[str, RegisteredOp] = {}
@@ -34,14 +35,21 @@ def register_op(
     name: str,
     *,
     params: Sequence[Param],
+    per_pixel: bool = False,
 ) -> Callable[[F], F]:
-    """Decorator: register a pure ``op(img, **params) -> img``."""
+    """Decorator: register a pure ``op(img, **params) -> img``.
+
+    ``per_pixel`` ops compute each pixel from that pixel alone, so they can run on parts
+    of a photo.
+    """
 
     def decorator(func: F) -> F:
         if name in _REGISTRY:
             msg = f"Op '{name}' is already registered"
             raise DuplicateOpError(msg)
-        _REGISTRY[name] = RegisteredOp(name=name, func=func, params=tuple(params))
+        _REGISTRY[name] = RegisteredOp(
+            name=name, func=func, params=tuple(params), per_pixel=per_pixel
+        )
         logger.debug("Registered op '%s' (%d params)", name, len(params))
         return func
 

@@ -93,7 +93,9 @@ Every op is a pure function `op(img, **params) -> img`, registered in
    and a `register()` that calls `register_op(...)`. See
    [`exposure.py`](../src/photoai/core/ops/exposure.py) as a template.
 2. Clip values below 0, but keep values above 1. Do not mutate the input array (return a copy or a new
-   array). Default params should be a no-op.
+   array). Default params must be a no-op: the renderer skips such steps. If each output
+   pixel depends only on the same input pixel, register the op with `per_pixel=True`, so
+   that full-size renders can run it in strips.
 3. Import and list the op in [`ops/__init__.py`](../src/photoai/core/ops/__init__.py)
    (`_BUILTIN_OPS` and exports). Importing the package registers builtins.
 4. Add a pytest under `tests/core/ops/` using fixtures in `tests/fixtures/images`

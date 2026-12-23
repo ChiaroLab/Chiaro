@@ -46,10 +46,12 @@ def sharpen(
     if amount == 0.0:
         return img.copy()
     # Values above white would widen the halos around bright edges.
-    img = clip01(img)
-    blurred = _gaussian_blur(img, float(radius))
+    clipped = clip01(img)
+    blurred = _gaussian_blur(clipped, float(radius))
     strength = float(amount) / 100.0
-    return clip01(img + (img - blurred) * strength)
+    # Reusing the blurred buffer saves two full-size copies.
+    sharpened = cv2.addWeighted(clipped, 1.0 + strength, blurred, -strength, 0.0, dst=blurred)
+    return np.asarray(np.clip(sharpened, 0.0, 1.0, out=sharpened), dtype=np.float32)
 
 
 def register() -> None:

@@ -21,7 +21,7 @@ def exposure(
 
 
 def register() -> None:
-    register_op("exposure", params=_PARAMS)(exposure)
+    register_op("exposure", params=_PARAMS, per_pixel=True)(exposure)
 
 
 register()
