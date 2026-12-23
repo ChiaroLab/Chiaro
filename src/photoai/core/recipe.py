@@ -14,6 +14,7 @@ class Param(BaseModel):
     default: float
     step: float = 1.0
     label: str
+    is_pixel_length: bool = False  # full-resolution pixels; previews scale it down
 
     @model_validator(mode="after")
     def _check_bounds(self) -> Self:
