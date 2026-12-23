@@ -31,5 +31,6 @@ uv run photoai
 
 ## Documentation
 
-- [User guide](docs/user-guide.md) — install and use the current app
+- [Tutorial](docs/tutorials/edit-your-first-photo.md) — edit your first photo, step by step
+- [User guide](docs/user-guide.md) — how-to guides, controls and shortcuts
 - [Development guide](docs/development.md) — setup, architecture, and contributing
