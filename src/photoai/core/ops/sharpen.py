@@ -45,6 +45,8 @@ def sharpen(
     """Unsharp mask. ``amount=0`` is a no-op regardless of radius."""
     if amount == 0.0:
         return img.copy()
+    # Values above white would widen the halos around bright edges.
+    img = clip01(img)
     blurred = _gaussian_blur(img, float(radius))
     strength = float(amount) / 100.0
     return clip01(img + (img - blurred) * strength)

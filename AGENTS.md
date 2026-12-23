@@ -14,7 +14,7 @@
  
 ### NumPy
 - Vectorize; no per-pixel Python loops.
-- Ops return float32 in [0, 1]. Watch for silent upcasts to float64.
+- Ops return float32 and never go below 0. Tonal ops keep values above 1 so later ops can recover them; `Renderer` clips the result to [0, 1]. Watch for silent upcasts to float64.
  
 ### Errors and logging
 - Catch specific exceptions. No bare `except:` and no silently swallowed errors.

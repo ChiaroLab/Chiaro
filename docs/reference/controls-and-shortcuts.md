@@ -38,7 +38,7 @@ every slider in the group, but not the crop. The arrow at the top collapses the 
 | Color | **Vibrance** | −100 to +100 | 0 | Weakens or strengthens colors, mostly muted ones |
 | Detail | **Sharpen** | 0 to 200 | 0 | Strength of sharpening |
 | Detail | **Radius** | 0.5 to 3.0 | 1.0 | Width of the sharpened edges, in full-resolution pixels; no effect when **Sharpen** is 0 |
-| Geometry | **Straighten** | −180.0° to +180.0° | 0.0° | Rotates clockwise (negative) or counterclockwise (positive); fills the corners with black |
+| Geometry | **Straighten** | −180.0° to +180.0° | 0.0° | Rotates clockwise (negative) or counterclockwise (positive); trims the empty corners |
 
 ### Crop presets
 
@@ -49,8 +49,8 @@ every slider in the group, but not the crop. The arrow at the top collapses the 
 | **4:5** | Portrait |
 | **16:9** | Widescreen |
 
-Crops are centered. The crop is calculated from the photo's shape before straightening
-and applied after it, so the resulting ratio is exact only when **Straighten** is 0.0°.
+Crops are centered. The crop is calculated from the straightened photo, and recalculated
+when **Straighten** changes. The ratio is exact to the nearest pixel.
 
 ### Histogram
 
@@ -93,6 +93,10 @@ These formats can be opened and exported. RAW files are not supported.
 16-bit grayscale files can be opened; 32-bit grayscale files are refused. Exports are
 always 8-bit.
 
+Photos with another color profile, such as Display P3 or Adobe RGB, are converted to sRGB
+when opened. Colors outside sRGB are replaced by the closest sRGB color. A profile that
+cannot be used is ignored.
+
 ## Export options
 
 | Option | Values | Default |
@@ -106,7 +110,7 @@ always 8-bit.
 
 - With **Keep location** off, exports contain no GPS, XMP, IPTC or camera maker-note data.
 - With **Keep metadata** off, exports contain no EXIF data.
-- The color profile is always kept.
+- Exports always use the sRGB color space and include an sRGB color profile.
 - Exporting onto the open photo is refused.
 
 ## Saved-edits file
@@ -115,7 +119,7 @@ always 8-bit.
 | --- | --- |
 | Name | Photo file name plus `.photoai.json`, for example `beach.jpg.photoai.json` |
 | Location | Same folder as the photo |
-| Written | Only by **Save edits** |
+| Written | By **Save edits**, or by **Save** when Chiaro asks about unsaved edits |
 | Read | When the photo is opened |
 | Contents | Slider values and crop, as JSON; no image data |
 

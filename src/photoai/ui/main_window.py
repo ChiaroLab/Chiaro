@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from typing import Final
 
-from PySide6.QtCore import QLocale, QMimeData, Qt, QThreadPool
+from PySide6.QtCore import QLocale, QMimeData, Qt, QThreadPool, QTimer
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 from photoai.core.image_io import ImageData
+from photoai.core.ops.rotate import rotated_size
+from photoai.core.recipe import Recipe
 from photoai.core.sidecar import load_recipe, save_recipe
 from photoai.exceptions import SidecarError
 from photoai.log import get_logger
@@ -50,6 +52,7 @@ _SAVE_FILTER_BY_SUFFIX: Final = {
     ".tif": "TIFF (*.tif *.tiff)",
 }
 _CROP_OP: Final = "crop"
+_ROTATE_OP: Final = "rotate"
 # Crop params are recomputed floats; this is far below one pixel on any photo.
 _CROP_MATCH_TOLERANCE: Final = 1e-6
 _NO_PHOTO_TEXT: Final = "No photo open"
@@ -68,6 +71,7 @@ class MainWindow(QMainWindow):
 
         self._image: ImageData | None = None
         self._image_path: Path | None = None
+        self._saved_recipe: Recipe | None = None
         self._busy = False
         self._pool = QThreadPool.globalInstance()
         # Retain I/O jobs until signals fire (same lifetime issue as preview jobs).
@@ -129,6 +133,7 @@ class MainWindow(QMainWindow):
                 self._apply_crop_preset(preset)
         # Undo must not cross photos, nor undo the preset recompute above.
         self._session.reset_history()
+        self._saved_recipe = self._session.recipe
         self._save_action.setEnabled(True)
         self._save_edits_action.setEnabled(path is not None)
         self._set_photo_loaded(True)
@@ -148,17 +153,29 @@ class MainWindow(QMainWindow):
         self._session.set_recipe(saved)
         return True
 
-    def save_edits(self) -> None:
-        """Write the current recipe to the photo's sidecar file."""
+    def save_edits(self) -> bool:
+        """Write the current recipe to the photo's sidecar file; return whether it was saved."""
         if self._image_path is None:
-            return
+            return False
+        recipe = self._session.recipe
         try:
-            save_recipe(self._image_path, self._session.recipe)
+            save_recipe(self._image_path, recipe)
         except SidecarError as exc:
             logger.error("Saving edits failed: %s", exc)
             QMessageBox.critical(self, "Save edits", str(exc))
-            return
+            return False
+        self._saved_recipe = recipe
         self._toast.show_message("Saved edits")
+        return True
+
+    def _may_discard_edits(self) -> bool:
+        """Offer to save unsaved edits; return False when the user wants to keep editing."""
+        if self._image_path is None or self._session.recipe == self._saved_recipe:
+            return True
+        answer = _ask_to_save_edits(self, self._image_path.name)
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_edits()
+        return answer == QMessageBox.StandardButton.Discard
 
     def open_image(self) -> None:
         """Prompt for a path and load it in a worker."""
@@ -172,7 +189,11 @@ class MainWindow(QMainWindow):
         )
         if not path_str:
             return
-        self._start_load(Path(path_str))
+        self._open_path(Path(path_str))
+
+    def _open_path(self, path: Path) -> None:
+        if not self._busy and self._may_discard_edits():
+            self._start_load(path)
 
     def save_image_as(self) -> None:
         """Ask for export options and a destination, then save in a worker."""
@@ -295,7 +316,7 @@ class MainWindow(QMainWindow):
         self._session.recipe_changed.connect(self._adjustments_panel.show_recipe)
         self._session.history_changed.connect(self._on_history_changed)
 
-        self._adjustments_panel.param_changed.connect(self._session.set_param)
+        self._adjustments_panel.param_changed.connect(self._on_param_changed)
         self._adjustments_panel.edit_started.connect(self._session.begin_edit)
         self._adjustments_panel.edit_finished.connect(self._session.end_edit)
         self._adjustments_panel.crop_preset_selected.connect(self._apply_crop_preset)
@@ -344,10 +365,26 @@ class MainWindow(QMainWindow):
         stem = self._image_path.stem if self._image_path is not None else "photo"
         return f"{stem}-edited"
 
+    def _on_param_changed(self, op: str, name: str, value: float) -> None:
+        with self._session.edit_group():
+            self._session.set_param(op, name, value)
+            preset = self._adjustments_panel.crop_preset()
+            if op == _ROTATE_OP and preset != DEFAULT_CROP_PRESET:
+                # Rotating changes the frame's shape, which the preset's rectangle depends on.
+                self._apply_crop_preset(preset)
+
+    def _step_params(self, op: str) -> dict[str, float]:
+        return next(step.params for step in self._session.recipe.steps if step.op == op)
+
+    def _size_before_crop(self, image: ImageData) -> tuple[int, int]:
+        """Return the (width, height) the crop op receives, after any rotation."""
+        height, width = image.pixels.shape[:2]
+        return rotated_size(width, height, self._step_params(_ROTATE_OP)["angle"])
+
     def _apply_crop_preset(self, preset: str) -> None:
         if self._image is None:
             return
-        height, width = self._image.pixels.shape[:2]
+        width, height = self._size_before_crop(self._image)
         crop = centered_crop(width, height, CROP_PRESETS[preset])
         # The four updates share one debounced render and one undo step.
         with self._session.edit_group():
@@ -366,8 +403,8 @@ class MainWindow(QMainWindow):
         """Select the preset whose rectangle the restored crop params match, else the default."""
         selected = DEFAULT_CROP_PRESET
         if self._image is not None:
-            height, width = self._image.pixels.shape[:2]
-            restored = next(s.params for s in self._session.recipe.steps if s.op == _CROP_OP)
+            width, height = self._size_before_crop(self._image)
+            restored = self._step_params(_CROP_OP)
             for key, aspect in CROP_PRESETS.items():
                 expected = centered_crop(width, height, aspect)
                 if all(
@@ -466,11 +503,33 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         event.acceptProposedAction()
-        self._start_load(path)
+        # The app the photo was dragged from waits for this handler, so prompt after it returns.
+        QTimer.singleShot(0, self, lambda: self._open_path(path))
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt override
+        if not self._may_discard_edits():
+            event.ignore()
+            return
         self._pool.waitForDone(1000)
         super().closeEvent(event)
+
+
+def _ask_to_save_edits(parent: QWidget, photo_name: str) -> QMessageBox.StandardButton:
+    """Ask what to do with unsaved edits; closing the prompt counts as Cancel."""
+    buttons = QMessageBox.StandardButton
+    box = QMessageBox(
+        QMessageBox.Icon.Warning,
+        "Unsaved edits",
+        f"Save your edits to {photo_name}?",
+        buttons.Save | buttons.Discard | buttons.Cancel,
+        parent,
+    )
+    box.setInformativeText(
+        "If you don't save, your edits will be lost. The photo itself is never changed."
+    )
+    box.button(buttons.Discard).setText("Don't save")
+    box.setDefaultButton(buttons.Save)
+    return buttons(box.exec())
 
 
 def _ensure_suffix(path: Path, selected_filter: str) -> Path:

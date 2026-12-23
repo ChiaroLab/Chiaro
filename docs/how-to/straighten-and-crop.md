@@ -12,9 +12,8 @@ controls are in the **Geometry** group, at the bottom of the **Adjust** panel.
 3. For small corrections, press **Tab** until **Straighten** is highlighted, then use
    the arrow keys. Each press turns the photo by 0.1°.
 
-Straightening adds black corners around the photo, and Chiaro cannot remove them
-automatically. A crop preset trims the edges but can leave some black. If that matters,
-finish the crop in another app after exporting.
+Chiaro trims the empty corners that turning creates, so the photo gets slightly smaller.
+The larger the angle, the more is trimmed.
 
 ## Crop to a shape
 
@@ -27,8 +26,7 @@ Under **Crop**, choose a preset:
 Chiaro keeps the largest area that fits, centered on the photo. You cannot move the crop
 or draw your own.
 
-If you also straightened the photo, the result will not have the exact shape you chose.
-For an exact shape, leave **Straighten** at `0.0°`.
+The photo keeps the shape you chose when you straighten it, before or after cropping.
 
 ## Go back to the full photo
 

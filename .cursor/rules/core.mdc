@@ -5,5 +5,5 @@ globs: src/photoai/core/**/*.py, src/photoai/analysis/**/*.py
 alwaysApply: false
 ---
 - Vectorize with NumPy/OpenCV; no Python loops over pixels.
-- Ops are pure, typed, and clip output to [0, 1].
+- Ops are pure, typed, and never return values below 0. Tonal ops keep values above 1; `Renderer` clips the result to [0, 1].
 - Convert to OpenCV's BGR/uint8 only inside the op, and convert back.

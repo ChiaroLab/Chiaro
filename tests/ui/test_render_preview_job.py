@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from PySide6.QtCore import QThreadPool
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImage
 from pytestqt.qtbot import QtBot
 
 from photoai.core.image_io import ImageData
@@ -17,7 +17,7 @@ from photoai.core.registry import clear_registry, register_op
 from photoai.ui.workers import RenderPreviewJob
 
 
-def test_empty_recipe_emits_same_size_pixmaps(qtbot: QtBot) -> None:
+def test_empty_recipe_emits_same_size_images(qtbot: QtBot) -> None:
     pixels = np.zeros((32, 48, 3), dtype=np.float32)
     pixels[:, :, 0] = 0.25
     image = ImageData(pixels=pixels)
@@ -35,8 +35,8 @@ def test_empty_recipe_emits_same_size_pixmaps(qtbot: QtBot) -> None:
 
     generation, before, after = blocker.args
     assert generation == 7
-    assert isinstance(before, QPixmap)
-    assert isinstance(after, QPixmap)
+    assert isinstance(before, QImage)
+    assert isinstance(after, QImage)
     assert not before.isNull()
     assert not after.isNull()
     assert before.size() == after.size()

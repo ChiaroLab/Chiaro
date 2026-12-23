@@ -3,8 +3,9 @@
 This guide shows you how to keep your edits so that you can close Chiaro and pick up
 where you left off.
 
-> **Warning:** Chiaro does not save automatically. If you close the window or open
-> another photo before saving, your edits are lost without a warning.
+Chiaro does not save automatically. If you close the window or open another photo with
+unsaved edits, it asks whether to save them. **Don't save** discards them, and **Cancel**
+lets you keep editing.
 
 ## Save your edits
 

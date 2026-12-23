@@ -1,11 +1,12 @@
 """Tests for core.image_io load/save."""
 
+import struct
 from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pytest
-from PIL import Image
+from PIL import Image, ImageCms
 
 from photoai.core.image_io import (
     ImageData,
@@ -157,7 +158,7 @@ def _photo_with_location(tmp_path: Path) -> ImageData:
     exif.get_ifd(0x8825)[1] = "N"
     exif.get_ifd(0x8825)[2] = (45.0, 4.0, 0.0)
     path = tmp_path / "source.jpg"
-    Image.new("RGB", (12, 8)).save(path, exif=exif, icc_profile=b"test-profile")
+    Image.new("RGB", (12, 8)).save(path, exif=exif)
     return load(path)
 
 
@@ -184,14 +185,14 @@ def test_keep_all_policy_keeps_the_location(tmp_path: Path) -> None:
         assert exported.getexif().get_ifd(0x8825)[2] == (45.0, 4.0, 0.0)
 
 
-def test_none_policy_keeps_only_the_color_profile(tmp_path: Path) -> None:
+def test_none_policy_still_embeds_the_color_profile(tmp_path: Path) -> None:
     out = tmp_path / "out.jpg"
 
     save(out, _photo_with_location(tmp_path), metadata=MetadataPolicy.NONE)
 
     with Image.open(out) as exported:
         assert not exported.getexif()
-        assert exported.info["icc_profile"] == b"test-profile"
+        assert _is_tagged_srgb(exported)
 
 
 def test_unreadable_exif_is_dropped_when_location_must_go(tmp_path: Path) -> None:
@@ -254,3 +255,109 @@ def test_32_bit_grayscale_is_refused(tmp_path: Path, dtype: type[np.generic]) ->
 
     with pytest.raises(ValueError, match="32-bit"):
         load(path)
+
+
+_ICC_HEADER_SIZE = 128
+_ICC_COLOR_SPACE_OFFSET = 16
+# Display P3 primaries adapted to the D50 white point that ICC profiles use.
+_DISPLAY_P3_PRIMARIES = {
+    b"rXYZ": (0.5151, 0.2412, -0.0011),
+    b"gXYZ": (0.2920, 0.6922, 0.0419),
+    b"bXYZ": (0.1571, 0.0666, 0.7841),
+}
+
+
+def _srgb_profile() -> bytearray:
+    return bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+
+
+def _is_tagged_srgb(img: Image.Image) -> bool:
+    # The header holds a creation date, so compare only what follows it.
+    embedded = img.info.get("icc_profile", b"")
+    return embedded[_ICC_HEADER_SIZE:] == _srgb_profile()[_ICC_HEADER_SIZE:]
+
+
+def _icc_tag_entries(profile: bytearray) -> dict[bytes, tuple[int, int]]:
+    """Map each tag name to the offsets of its table entry and of its data."""
+    (count,) = struct.unpack_from(">I", profile, _ICC_HEADER_SIZE)
+    entries = {}
+    for index in range(count):
+        entry_offset = _ICC_HEADER_SIZE + 4 + 12 * index
+        name, data_offset, _size = struct.unpack_from(">4sII", profile, entry_offset)
+        entries[name] = (entry_offset, data_offset)
+    return entries
+
+
+def _display_p3_profile() -> bytes:
+    """Return the sRGB profile with its primaries replaced; both share one tone curve."""
+    profile = _srgb_profile()
+    entries = _icc_tag_entries(profile)
+    for name, xyz in _DISPLAY_P3_PRIMARIES.items():
+        fixed_point = (round(value * 65536) for value in xyz)
+        struct.pack_into(">3i", profile, entries[name][1] + 8, *fixed_point)
+    return bytes(profile)
+
+
+def _linear_gray_profile() -> bytes:
+    """Return a grayscale profile with gamma 1, made from the sRGB profile."""
+    profile = _srgb_profile()
+    entry_offset, data_offset = _icc_tag_entries(profile)[b"rTRC"]
+    struct.pack_into(">4s", profile, _ICC_COLOR_SPACE_OFFSET, b"GRAY")
+    struct.pack_into(">4s", profile, entry_offset, b"kTRC")
+    struct.pack_into(">4sIIH", profile, data_offset, b"curv", 0, 1, 0x0100)
+    return bytes(profile)
+
+
+def _first_pixel_uint8(data: ImageData) -> list[int]:
+    return [round(float(value) * 255) for value in data.pixels[0, 0]]
+
+
+@pytest.mark.parametrize("suffix", [".png", ".tif"])
+def test_wide_gamut_colors_are_converted_to_srgb(tmp_path: Path, suffix: str) -> None:
+    path = tmp_path / f"p3{suffix}"
+    Image.new("RGB", (4, 4), (200, 100, 50)).save(path, icc_profile=_display_p3_profile())
+
+    # Expected values come from the published Display P3 to sRGB matrix.
+    np.testing.assert_allclose(_first_pixel_uint8(load(path)), [215, 93, 31], atol=1)
+
+
+def test_grayscale_photo_with_an_rgb_profile_is_converted(tmp_path: Path) -> None:
+    path = tmp_path / "gray.png"
+    Image.new("L", (4, 4), 100).save(path, icc_profile=_display_p3_profile())
+
+    np.testing.assert_allclose(_first_pixel_uint8(load(path)), [100, 100, 100], atol=1)
+
+
+def test_grayscale_profile_is_applied(tmp_path: Path) -> None:
+    path = tmp_path / "gray.png"
+    Image.new("L", (4, 4), 128).save(path, icc_profile=_linear_gray_profile())
+
+    # Linear 128/255 is 188 once encoded with the sRGB curve.
+    np.testing.assert_allclose(_first_pixel_uint8(load(path)), [188, 188, 188], atol=1)
+
+
+@pytest.mark.parametrize("icc_profile", [b"broken", _linear_gray_profile()])
+def test_unusable_profile_is_ignored_and_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, icc_profile: bytes
+) -> None:
+    path = tmp_path / "photo.png"
+    Image.new("RGB", (4, 4), (200, 100, 50)).save(path, icc_profile=icc_profile)
+
+    with caplog.at_level("WARNING"):
+        data = load(path)
+
+    assert _first_pixel_uint8(data) == [200, 100, 50]
+    assert "color profile" in caplog.text
+
+
+@pytest.mark.parametrize("mode", ["RGB", "CMYK"])
+@pytest.mark.parametrize("suffix", [".jpg", ".png", ".tif"])
+def test_export_is_tagged_as_srgb(tmp_path: Path, mode: str, suffix: str) -> None:
+    source = tmp_path / "source.tif"
+    Image.new(mode, (4, 4)).save(source, icc_profile=_display_p3_profile())
+    out = tmp_path / f"out{suffix}"
+
+    save(out, load(source))
+
+    with Image.open(out) as exported:
+        assert _is_tagged_srgb(exported)

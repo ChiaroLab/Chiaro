@@ -9,7 +9,7 @@ dependencies = [
     "opencv-python-headless",
     "pillow",
     "pydantic",
-    "pyside6",
+    "pyside6-essentials",
 ]
 
 [project.scripts]
