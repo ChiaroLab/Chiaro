@@ -93,6 +93,10 @@ These formats can be opened and exported. RAW files are not supported.
 16-bit grayscale files can be opened; 32-bit grayscale files are refused. Exports are
 always 8-bit.
 
+Photos with another color profile, such as Display P3 or Adobe RGB, are converted to sRGB
+when opened. Colors outside sRGB are replaced by the closest sRGB color. A profile that
+cannot be used is ignored.
+
 ## Export options
 
 | Option | Values | Default |
@@ -106,7 +110,7 @@ always 8-bit.
 
 - With **Keep location** off, exports contain no GPS, XMP, IPTC or camera maker-note data.
 - With **Keep metadata** off, exports contain no EXIF data.
-- The color profile is always kept.
+- Exports always use the sRGB color space and include an sRGB color profile.
 - Exporting onto the open photo is refused.
 
 ## Saved-edits file

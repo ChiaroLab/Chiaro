@@ -1,5 +1,6 @@
 """Load and save images as float32 RGB with EXIF handling."""
 
+import io
 import struct
 from dataclasses import dataclass
 from enum import Enum
@@ -8,7 +9,7 @@ from uuid import uuid4
 
 import numpy as np
 import numpy.typing as npt
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 from photoai.log import get_logger
 
@@ -29,10 +30,12 @@ _UINT8_MAX = 255.0
 _UINT16_MAX = 65535.0
 _GRAY_16_BIT_MODE_PREFIX = "I;16"  # Pillow adds a byte-order suffix, as in "I;16B"
 _GRAY_32_BIT_MODES = {"I", "F"}
+_GRAY_8_BIT_MODES = {"1", "L", "LA"}
+_SRGB_PROFILE = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
 
 
 class MetadataPolicy(Enum):
-    """Which EXIF data an export keeps; the color profile is always kept."""
+    """Which EXIF data an export keeps; an sRGB color profile is always embedded."""
 
     KEEP_ALL = "keep_all"
     NO_LOCATION = "no_location"
@@ -43,21 +46,15 @@ class MetadataPolicy(Enum):
 class ImageData:
     """Decoded image plus metadata retained for export."""
 
-    pixels: npt.NDArray[np.float32]  # (H, W, 3), RGB, [0, 1]
+    pixels: npt.NDArray[np.float32]  # (H, W, 3), sRGB, [0, 1]
     exif: bytes | None = None
-    icc_profile: bytes | None = None
 
 
 def load(path: Path) -> ImageData:
-    """Load JPEG/PNG/TIFF to float32 RGB, honoring EXIF orientation."""
+    """Load JPEG/PNG/TIFF to float32 sRGB, honoring EXIF orientation and the color profile."""
     path = Path(path)
     with Image.open(path) as img:
         icc_profile = img.info.get("icc_profile")
-        if isinstance(icc_profile, bytes):
-            icc: bytes | None = icc_profile
-        else:
-            icc = None
-
         oriented = ImageOps.exif_transpose(img)
         # exif_transpose may return None in older Pillow; treat as no-op.
         if oriented is None:
@@ -65,9 +62,48 @@ def load(path: Path) -> ImageData:
 
         exif_bytes = _exif_bytes_with_normal_orientation(oriented)
 
-        pixels = _to_rgb_float32(oriented)
+        pixels = _to_rgb_float32(_to_srgb(oriented, icc_profile) if icc_profile else oriented)
 
-    return ImageData(pixels=pixels, exif=exif_bytes, icc_profile=icc)
+    return ImageData(pixels=pixels, exif=exif_bytes)
+
+
+def _to_srgb(img: Image.Image, icc_profile: bytes) -> Image.Image:
+    """Convert to sRGB, or return ``img`` as it is when its profile cannot be used."""
+    try:
+        profile = ImageCms.ImageCmsProfile(io.BytesIO(icc_profile))
+        color_space = profile.profile.xcolor_space.strip()
+        source = _in_color_space(img, color_space)
+        if source is None:
+            logger.warning("Ignoring %s color profile on a %s image", color_space, img.mode)
+            return img
+        transform = ImageCms.buildTransform(
+            profile,
+            _SRGB_PROFILE,
+            source.mode,
+            "RGB",
+            ImageCms.Intent.RELATIVE_COLORIMETRIC,
+            ImageCms.Flags.BLACKPOINTCOMPENSATION,
+        )
+    except OSError, ImageCms.PyCMSError:
+        logger.warning("Ignoring unreadable color profile", exc_info=True)
+        return img
+    return transform.apply(source)
+
+
+def _in_color_space(img: Image.Image, color_space: str) -> Image.Image | None:
+    """Return ``img`` in the mode a profile of ``color_space`` describes, or None if unsuited."""
+    has_high_bit_depth = img.mode in _GRAY_32_BIT_MODES or img.mode.startswith(
+        _GRAY_16_BIT_MODE_PREFIX
+    )
+    if has_high_bit_depth:
+        return None  # Pillow would clip these modes to 8 bits
+    if color_space == "RGB" and img.mode != "CMYK":
+        return img.convert("RGB")
+    if color_space == "GRAY" and img.mode in _GRAY_8_BIT_MODES:
+        return img.convert("L")
+    if color_space == "CMYK" and img.mode == "CMYK":
+        return img
+    return None
 
 
 def _to_rgb_float32(img: Image.Image) -> npt.NDArray[np.float32]:
@@ -98,7 +134,7 @@ def save(
     quality: int = 95,
     metadata: MetadataPolicy = MetadataPolicy.KEEP_ALL,
 ) -> None:
-    """Save float32 RGB to JPEG/PNG/TIFF with its ICC profile and the EXIF ``metadata`` allows.
+    """Save float32 sRGB to JPEG/PNG/TIFF with the EXIF data ``metadata`` allows.
 
     An existing file at ``path`` is replaced only once the new one is complete.
     """
@@ -109,7 +145,7 @@ def save(
         msg = f"Unsupported image format '{suffix}'. Supported: {supported}"
         raise ValueError(msg)
 
-    pixels, exif, icc_profile = _unpack(image)
+    pixels, exif = _unpack(image)
     exif = _exif_allowed_by(metadata, exif)
 
     if pixels.ndim != 3 or pixels.shape[2] != 3:
@@ -121,7 +157,7 @@ def save(
     # Same folder, so the final replace stays on one filesystem and is atomic.
     temp_path = path.with_name(f".{uuid4().hex}{suffix}")
     try:
-        _write(pil_img, temp_path, exif=exif, icc_profile=icc_profile, quality=quality)
+        _write(pil_img, temp_path, exif=exif, quality=quality)
         temp_path.replace(path)
     finally:
         temp_path.unlink(missing_ok=True)
@@ -129,11 +165,11 @@ def save(
 
 def _unpack(
     image: ImageData | npt.NDArray[np.floating],
-) -> tuple[npt.NDArray[np.floating], bytes | None, bytes | None]:
-    """Return ``(pixels, exif, icc_profile)``; a bare array carries no metadata."""
+) -> tuple[npt.NDArray[np.floating], bytes | None]:
+    """Return ``(pixels, exif)``; a bare array carries no metadata."""
     if isinstance(image, ImageData):
-        return image.pixels, image.exif, image.icc_profile
-    return image, None, None
+        return image.pixels, image.exif
+    return image, None
 
 
 def _write(
@@ -141,12 +177,9 @@ def _write(
     path: Path,
     *,
     exif: bytes | None,
-    icc_profile: bytes | None,
     quality: int,
 ) -> None:
-    save_kwargs: dict[str, object] = {}
-    if icc_profile is not None:
-        save_kwargs["icc_profile"] = icc_profile
+    save_kwargs: dict[str, object] = {"icc_profile": _SRGB_PROFILE.tobytes()}
     if exif is not None:
         save_kwargs["exif"] = exif
 
