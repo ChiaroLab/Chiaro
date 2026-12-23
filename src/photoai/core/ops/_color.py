@@ -22,7 +22,10 @@ def luma(img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
 
 def soft_highlight_mask(y: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     """Smooth weight in [0, 1] favoring bright pixels."""
-    return np.clip((y - _HIGHLIGHT_START) / _MASK_RAMP_WIDTH, 0.0, 1.0).astype(np.float32) ** _MASK_GAMMA
+    return (
+        np.clip((y - _HIGHLIGHT_START) / _MASK_RAMP_WIDTH, 0.0, 1.0).astype(np.float32)
+        ** _MASK_GAMMA
+    )
 
 
 def soft_shadow_mask(y: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:

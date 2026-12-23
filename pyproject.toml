@@ -1,7 +1,7 @@
 [project]
 name = "chiaro"
 version = "0.1.0"
-description = "Desktop photo editor that analyzes photos locally and proposes explained, non-destructive fixes"
+description = "Local-only desktop photo editor with non-destructive edits"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [

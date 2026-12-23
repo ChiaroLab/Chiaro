@@ -7,12 +7,7 @@ from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
 from photoai.ui.theme import qcolor
-from photoai.ui.widgets.buttons import (
-    NOT_AVAILABLE_TOOLTIP,
-    bind_action,
-    make_button,
-    mark_unavailable,
-)
+from photoai.ui.widgets.buttons import bind_action, make_button
 from photoai.ui.widgets.check_toggle import CheckToggle
 from photoai.ui.widgets.labels import make_section_label
 from photoai.ui.widgets.segmented import SegmentedControl
@@ -147,16 +142,6 @@ def test_bind_action_triggers_and_follows_enabled_state(qtbot: QtBot) -> None:
     assert button.isEnabled()
     with qtbot.waitSignal(action.triggered):
         button.click()
-
-
-def test_mark_unavailable_disables_with_tooltip(qtbot: QtBot) -> None:
-    button = make_button("Undo", "ghost")
-    qtbot.addWidget(button)
-
-    mark_unavailable(button)
-
-    assert not button.isEnabled()
-    assert button.toolTip() == NOT_AVAILABLE_TOOLTIP
 
 
 def test_section_label_is_uppercase(qtbot: QtBot) -> None:

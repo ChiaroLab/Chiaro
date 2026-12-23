@@ -58,7 +58,7 @@ Dependency direction is **ui → ai/analysis → core**. `core/` must not import
 | ----------- | ------------------------------------------------- |
 | `core/`     | Image I/O, ops, Recipe model, registry            |
 | `analysis/` | Deterministic metrics → Diagnosis (placeholder)   |
-| `ai/`       | Vision providers + advisor (placeholder)          |
+| `ai/`       | Local AI detection + advisor (placeholder)        |
 | `ui/`       | Qt widgets; heavy work in `ui/workers.py`         |
 
 Images are float32 NumPy arrays, RGB, range `[0, 1]`, shape `(H, W, 3)`.

@@ -44,10 +44,18 @@ def _fingerprint(step: Step) -> Fingerprint:
 def _apply_step(
     img: npt.NDArray[np.float32],
     step: Step,
+    scale: float = 1.0,
 ) -> npt.NDArray[np.float32]:
+    """Apply ``step``; ``scale`` is the size of ``img`` relative to the full photo."""
     if not step.enabled:
         return img
-    return get(step.op).func(img, **step.params)
+    registered = get(step.op)
+    pixel_lengths = {p.name for p in registered.params if p.is_pixel_length}
+    params = {
+        name: value * scale if name in pixel_lengths else value
+        for name, value in step.params.items()
+    }
+    return registered.func(img, **params)
 
 
 class Renderer:
@@ -56,6 +64,7 @@ class Renderer:
     def __init__(self) -> None:
         self._source: npt.NDArray[np.float32] | None = None
         self._preview_base: npt.NDArray[np.float32] | None = None
+        self._preview_scale = 1.0
         self._fingerprints: list[Fingerprint] = []
         self._results: list[npt.NDArray[np.float32]] = []
 
@@ -86,6 +95,12 @@ class Renderer:
 
         return self._render_preview(img, recipe)
 
+    def preview_base(self, img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+        """Return a copy of the unedited preview of ``img``, keeping cached step results."""
+        self._bind_preview_source(img)
+        assert self._preview_base is not None
+        return self._preview_base.copy()
+
     def _render_full(
         self,
         img: npt.NDArray[np.float32],
@@ -103,6 +118,7 @@ class Renderer:
             return
         self._source = img
         self._preview_base = downscale_for_preview(img)
+        self._preview_scale = max(self._preview_base.shape[:2]) / max(img.shape[:2])
         self._fingerprints.clear()
         self._results.clear()
         logger.debug(
@@ -140,7 +156,7 @@ class Renderer:
 
         for index in range(start, len(recipe.steps)):
             step = recipe.steps[index]
-            current = _apply_step(current, step)
+            current = _apply_step(current, step, self._preview_scale)
             self._fingerprints.append(fingerprints[index])
             self._results.append(current)
 

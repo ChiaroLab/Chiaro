@@ -1,5 +1,6 @@
 """Background jobs for image I/O and preview rendering."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +8,7 @@ import numpy.typing as npt
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 from PySide6.QtGui import QImage, QPixmap
 
-from photoai.core.image_io import ImageData, load, save, to_uint8
+from photoai.core.image_io import ImageData, MetadataPolicy, load, save, to_uint8
 from photoai.core.pipeline import Renderer
 from photoai.core.recipe import Recipe
 from photoai.log import get_logger
@@ -76,12 +77,22 @@ class LoadImageJob(QRunnable):
 
 
 class SaveImageJob(QRunnable):
-    """Save an image on a worker thread."""
+    """Render the recipe at full resolution and save the result on a worker thread."""
 
-    def __init__(self, path: Path, image: ImageData, *, quality: int = 95) -> None:
+    def __init__(
+        self,
+        path: Path,
+        image: ImageData,
+        recipe: Recipe,
+        *,
+        metadata: MetadataPolicy,
+        quality: int = 95,
+    ) -> None:
         super().__init__()
         self.path = Path(path)
         self.image = image
+        self.recipe = recipe
+        self.metadata = metadata
         self.quality = quality
         self.signals = WorkerSignals()
 
@@ -89,8 +100,10 @@ class SaveImageJob(QRunnable):
     def run(self) -> None:
         logger.info("SaveImageJob start path=%s quality=%d", self.path, self.quality)
         try:
-            save(self.path, self.image, quality=self.quality)
-        except Exception as exc:  # noqa: BLE001 — surface any I/O failure to UI
+            pixels = Renderer().render(self.image.pixels, self.recipe, preview=False)
+            edited = replace(self.image, pixels=pixels)
+            save(self.path, edited, quality=self.quality, metadata=self.metadata)
+        except Exception as exc:  # noqa: BLE001 — surface any render or I/O failure to UI
             logger.exception("SaveImageJob failed path=%s", self.path)
             self.signals.error.emit(str(exc))
             return
@@ -131,7 +144,7 @@ class RenderPreviewJob(QRunnable):
             if self.clear_first:
                 self.renderer.clear()
             pixels = self.image.pixels
-            before_pixels = self.renderer.render(pixels, Recipe(), preview=True)
+            before_pixels = self.renderer.preview_base(pixels)
             after_pixels = self.renderer.render(pixels, self.recipe, preview=True)
             before = pixels_to_pixmap(before_pixels)
             after = pixels_to_pixmap(after_pixels)

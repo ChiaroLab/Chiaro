@@ -1,4 +1,4 @@
-"""Export dialog: file name, format, and quality."""
+"""Export dialog: file name, format, quality, and metadata."""
 
 from dataclasses import dataclass
 from typing import Final
@@ -15,9 +15,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from photoai.core.image_io import MetadataPolicy
 from photoai.core.recipe import Param
 from photoai.ui.theme import set_style_property
-from photoai.ui.widgets.buttons import NOT_AVAILABLE_TOOLTIP, make_button, mark_unavailable
+from photoai.ui.widgets.buttons import NOT_AVAILABLE_TOOLTIP, make_button
 from photoai.ui.widgets.check_toggle import CheckToggle
 from photoai.ui.widgets.labels import make_label
 from photoai.ui.widgets.segmented import SegmentedControl
@@ -50,6 +51,7 @@ class ExportOptions:
     name: str  # file name without extension
     suffix: str  # ".jpg", ".png" or ".tif"
     quality: int  # JPEG quality; ignored by lossless formats
+    metadata: MetadataPolicy = MetadataPolicy.NO_LOCATION
 
 
 def is_valid_file_name(name: str) -> bool:
@@ -95,7 +97,7 @@ class _FormatCard(QPushButton):
 
 
 class ExportDialog(QDialog):
-    """Collect the export file name, format and quality."""
+    """Collect the export file name, format, quality and metadata choice."""
 
     def __init__(
         self,
@@ -144,6 +146,7 @@ class ExportDialog(QDialog):
             name=self._name_edit.text().strip(),
             suffix=self._selected_suffix(),
             quality=round(self._quality.value()),
+            metadata=self._selected_metadata(),
         )
 
     def select_format(self, suffix: str) -> None:
@@ -160,6 +163,13 @@ class ExportDialog(QDialog):
         if isinstance(checked, _FormatCard):
             return self._suffix_by_card[checked]
         return _LOSSY_SUFFIX
+
+    def _selected_metadata(self) -> MetadataPolicy:
+        if not self._keep_metadata.isChecked():
+            return MetadataPolicy.NONE
+        if self._keep_location.isChecked():
+            return MetadataPolicy.KEEP_ALL
+        return MetadataPolicy.NO_LOCATION
 
     def _refresh(self) -> None:
         suffix = self._selected_suffix()
@@ -230,23 +240,38 @@ class ExportDialog(QDialog):
         block.addWidget(self._size)
         return block
 
-    def _build_metadata_block(self) -> QHBoxLayout:
+    def _build_metadata_block(self) -> QVBoxLayout:
         self._keep_metadata = CheckToggle(20, 5)
-        self._keep_metadata.setAccessibleName("Keep metadata")
-        # save() always keeps EXIF and the ICC profile; there is no way to drop them yet.
         self._keep_metadata.setChecked(True)
-        mark_unavailable(self._keep_metadata)
+        # Off by default: an exported photo is usually shared.
+        self._keep_location = CheckToggle(20, 5)
+        self._keep_metadata.toggled.connect(self._keep_location.setEnabled)
 
+        block = QVBoxLayout()
+        block.setSpacing(12)
+        block.addLayout(
+            self._build_toggle_row(self._keep_metadata, "Keep metadata", "Camera settings and date")
+        )
+        block.addLayout(
+            self._build_toggle_row(
+                self._keep_location, "Keep location", "Where the photo was taken"
+            )
+        )
+        return block
+
+    @staticmethod
+    def _build_toggle_row(toggle: CheckToggle, title: str, description: str) -> QHBoxLayout:
+        toggle.setAccessibleName(title)
         text = QVBoxLayout()
         text.setSpacing(2)
-        text.addWidget(make_label("Keep metadata"))
-        text.addWidget(make_label("Camera settings, date and location", "small"))
+        text.addWidget(make_label(title))
+        text.addWidget(make_label(description, "small"))
 
-        block = QHBoxLayout()
-        block.setSpacing(12)
-        block.addWidget(self._keep_metadata, 0, Qt.AlignmentFlag.AlignTop)
-        block.addLayout(text, 1)
-        return block
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        row.addWidget(toggle, 0, Qt.AlignmentFlag.AlignTop)
+        row.addLayout(text, 1)
+        return row
 
     def _build_footer(self) -> QFrame:
         cancel = make_button("Cancel", "outline", height=36)

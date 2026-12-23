@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import shiboken6
+from PySide6.QtCore import QThreadPool
 from PySide6.QtGui import QPixmap
 from pytestqt.qtbot import QtBot
 
@@ -139,3 +141,16 @@ def test_reset_recipe_restores_defaults(qtbot: QtBot) -> None:
 
     assert _ev(session) == 0.0
     assert not session.can_undo
+
+
+def test_preview_finishing_after_the_session_is_deleted_is_ignored(qtbot: QtBot) -> None:
+    session = EditorSession()
+    session.set_source(load(_FIXTURE))
+    qtbot.waitUntil(lambda: session._render_running, timeout=5000)
+
+    with qtbot.captureExceptions() as exceptions:
+        shiboken6.delete(session)
+        QThreadPool.globalInstance().waitForDone()
+        qtbot.wait(50)  # deliver the finished signal
+
+    assert exceptions == []

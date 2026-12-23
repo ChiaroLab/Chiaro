@@ -53,7 +53,7 @@ class _DropCard(QAbstractButton):
         )
         layout.addWidget(
             make_label(
-                "The AI will look it over and suggest fixes you can turn on or off.", "lead"
+                "Adjust light, color and detail. Your photo never leaves this computer.", "lead"
             ),
             0,
             Qt.AlignmentFlag.AlignHCenter,
