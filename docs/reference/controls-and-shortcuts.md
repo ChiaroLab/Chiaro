@@ -90,6 +90,9 @@ focus.
 
 These formats can be opened and exported. RAW files are not supported.
 
+16-bit grayscale files can be opened; 32-bit grayscale files are refused. Exports are
+always 8-bit.
+
 ## Export options
 
 | Option | Values | Default |
@@ -117,4 +120,4 @@ These formats can be opened and exported. RAW files are not supported.
 | Contents | Slider values and crop, as JSON; no image data |
 
 A file that cannot be read is ignored and left unchanged, and the photo opens without
-edits.
+edits. Adjustments missing from the file start at their default values.

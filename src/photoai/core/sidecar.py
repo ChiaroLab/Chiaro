@@ -6,8 +6,8 @@ from typing import Final
 
 from pydantic import BaseModel, ValidationError
 
-from photoai.core.ops import ensure_ops_registered
-from photoai.core.recipe import Recipe
+from photoai.core.ops import BUILTIN_OP_NAMES, ensure_ops_registered
+from photoai.core.recipe import Recipe, Step
 from photoai.core.registry import validate_recipe
 from photoai.exceptions import SidecarError, UnknownOpError, UnknownParamError
 from photoai.log import get_logger
@@ -49,13 +49,13 @@ def save_recipe(image_path: Path, recipe: Recipe) -> Path:
 
 
 def load_recipe(image_path: Path) -> Recipe | None:
-    """Read and validate the saved recipe; ``None`` when no sidecar exists."""
+    """Read the saved recipe, with one step per builtin op; ``None`` when no sidecar exists."""
     source = sidecar_path(image_path)
     try:
         text = source.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         msg = f"Cannot read {source}: {exc}"
         raise SidecarError(msg) from exc
 
@@ -65,7 +65,19 @@ def load_recipe(image_path: Path) -> Recipe | None:
             msg = f"Unsupported sidecar version {parsed.version} in {source}"
             raise SidecarError(msg)
         ensure_ops_registered()
-        return validate_recipe(parsed.recipe)
+        recipe = validate_recipe(parsed.recipe)
     except (ValidationError, UnknownOpError, UnknownParamError) as exc:
         msg = f"Invalid recipe sidecar {source}: {exc}"
         raise SidecarError(msg) from exc
+
+    steps_by_op = {step.op: step for step in recipe.steps}
+    if len(steps_by_op) < len(recipe.steps):
+        msg = f"Repeated operation in recipe sidecar {source}"
+        raise SidecarError(msg)
+    return _with_all_builtin_ops(steps_by_op)
+
+
+def _with_all_builtin_ops(steps_by_op: dict[str, Step]) -> Recipe:
+    """Return the steps in app order, adding absent ops at their defaults."""
+    steps = [steps_by_op.get(name, Step(op=name)) for name in BUILTIN_OP_NAMES]
+    return validate_recipe(Recipe(steps=steps))

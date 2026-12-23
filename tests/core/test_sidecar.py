@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from photoai.core.ops import ensure_ops_registered
+from photoai.core.ops import BUILTIN_OP_NAMES, ensure_ops_registered
 from photoai.core.recipe import Recipe, Step
+from photoai.core.registry import get
 from photoai.core.sidecar import load_recipe, save_recipe, sidecar_path
 from photoai.exceptions import SidecarError
 
@@ -62,6 +63,7 @@ def test_save_leaves_no_temp_file(tmp_path: Path) -> None:
         json.dumps({"version": 99, "recipe": {"steps": []}}),
         json.dumps({"version": 1, "recipe": {"steps": [{"op": "nope"}]}}),
         json.dumps({"version": 1, "recipe": {"steps": [{"op": "exposure", "params": {"x": 1}}]}}),
+        json.dumps({"version": 1, "recipe": {"steps": [{"op": "crop"}, {"op": "crop"}]}}),
     ],
 )
 def test_bad_sidecar_raises_and_is_left_untouched(tmp_path: Path, content: str) -> None:
@@ -87,3 +89,37 @@ def test_out_of_range_param_is_clamped(tmp_path: Path) -> None:
 def test_save_into_missing_folder_raises_sidecar_error(tmp_path: Path) -> None:
     with pytest.raises(SidecarError):
         save_recipe(tmp_path / "missing" / "photo.jpg", _recipe())
+
+
+def test_invalid_utf8_raises_sidecar_error_and_is_left_untouched(tmp_path: Path) -> None:
+    image_path = tmp_path / "photo.jpg"
+    path = sidecar_path(image_path)
+    path.write_bytes(b"\xff\xfe\x80")
+
+    with pytest.raises(SidecarError):
+        load_recipe(image_path)
+
+    assert path.read_bytes() == b"\xff\xfe\x80"
+
+
+def test_missing_ops_are_added_at_their_defaults_in_app_order(tmp_path: Path) -> None:
+    image_path = tmp_path / "photo.jpg"
+    saved = Recipe(
+        steps=[
+            Step(op="rotate", params={"angle": 5}),
+            Step(op="exposure", params={"ev": 0.5}, enabled=False),
+        ]
+    )
+    save_recipe(image_path, saved)
+
+    loaded = load_recipe(image_path)
+
+    assert loaded is not None
+    assert tuple(step.op for step in loaded.steps) == BUILTIN_OP_NAMES
+    steps = {step.op: step for step in loaded.steps}
+    assert steps.pop("rotate").params == {"angle": 5}
+    exposure = steps.pop("exposure")
+    assert exposure.params == {"ev": 0.5}
+    assert not exposure.enabled
+    for op, step in steps.items():
+        assert step.params == {param.name: param.default for param in get(op).params}
