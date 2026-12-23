@@ -83,29 +83,35 @@ def load_config(
     env: Mapping[str, str] = environ if environ is not None else os.environ
     base = cwd if cwd is not None else Path.cwd()
 
-    data = _read_config_data(env, base)
-    try:
-        cfg = AppConfig.model_validate(data) if data else AppConfig()
-    except ValidationError as exc:
-        raise ConfigError(str(exc)) from exc
-
+    path = _config_path(env, base)
+    cfg = _read_config(path) if path is not None else AppConfig()
     cfg = _with_log_level_override(cfg, env)
     _state.current = cfg
     return cfg
 
 
-def _read_config_data(env: Mapping[str, str], base: Path) -> dict[str, object]:
+def _config_path(env: Mapping[str, str], base: Path) -> Path | None:
     config_path_env = env.get(_CONFIG_ENV)
     if config_path_env:
         path = Path(config_path_env).expanduser()
         if not path.is_file():
             msg = f"{_CONFIG_ENV} points to missing file: {path}"
             raise ConfigError(msg)
-        return _read_toml(path)
+        return path
     default_path = base / _DEFAULT_TOML_NAME
-    if default_path.is_file():
-        return _read_toml(default_path)
-    return {}
+    return default_path if default_path.is_file() else None
+
+
+def _read_config(path: Path) -> AppConfig:
+    try:
+        return AppConfig.model_validate(_read_toml(path))
+    except ValidationError as exc:
+        problems = [
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()
+        ]
+        msg = "\n".join([f"Invalid settings in {path}:", *problems])
+        raise ConfigError(msg) from exc
 
 
 def _with_log_level_override(cfg: AppConfig, env: Mapping[str, str]) -> AppConfig:
@@ -124,7 +130,7 @@ def _read_toml(path: Path) -> dict[str, object]:
     try:
         with path.open("rb") as fh:
             raw = tomllib.load(fh)
-    except tomllib.TOMLDecodeError as exc:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         msg = f"Invalid TOML in {path}: {exc}"
         raise ConfigError(msg) from exc
     except OSError as exc:
