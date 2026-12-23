@@ -93,6 +93,10 @@ These formats can be opened and exported. RAW files are not supported.
 16-bit grayscale files can be opened; 32-bit grayscale files are refused. Exports are
 always 8-bit. Photos above 160 megapixels are refused.
 
+Transparent areas become white, 16-bit color is reduced to 8-bit, and only the first page
+of a TIFF is opened. Chiaro shows a message when it opens such a photo; the original file
+is not changed.
+
 Photos with another color profile, such as Display P3 or Adobe RGB, are converted to sRGB
 when opened. Colors outside sRGB are replaced by the closest sRGB color. A profile that
 cannot be used is ignored.

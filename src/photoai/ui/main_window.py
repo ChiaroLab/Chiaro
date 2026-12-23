@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photoai.core.image_io import ImageData
+from photoai.core.image_io import ImageData, LoadLoss
 from photoai.core.ops.rotate import rotated_size
 from photoai.core.recipe import Recipe
 from photoai.core.sidecar import load_recipe, save_recipe
@@ -57,6 +57,13 @@ _ROTATE_OP: Final = "rotate"
 _CROP_MATCH_TOLERANCE: Final = 1e-6
 _NO_PHOTO_TEXT: Final = "No photo open"
 _UNTITLED: Final = "Untitled"
+_LOSS_MESSAGES: Final = {
+    LoadLoss.TRANSPARENCY: "Transparent areas are now white",
+    LoadLoss.HIGH_BIT_DEPTH: "16-bit color was reduced to 8-bit",
+    LoadLoss.OTHER_PAGES: "Only the first page was opened",
+}
+# Longer than a confirmation, because these messages are unexpected.
+_OPEN_NOTICE_DURATION_MS: Final = 6000
 logger = get_logger(__name__)
 
 
@@ -124,7 +131,8 @@ class MainWindow(QMainWindow):
         self._image = data
         self._image_path = path
         self._session.set_source(data)
-        if self._restore_saved_recipe(path):
+        notices = [_LOSS_MESSAGES[loss] for loss in data.losses]
+        if self._restore_saved_recipe(path, notices):
             self._show_crop_preset_of_recipe()
         else:
             # A preset's rectangle depends on the photo's shape, so recompute it.
@@ -137,16 +145,21 @@ class MainWindow(QMainWindow):
         self._save_action.setEnabled(True)
         self._save_edits_action.setEnabled(path is not None)
         self._set_photo_loaded(True)
+        if notices:
+            self._toast.show_message(". ".join(notices), _OPEN_NOTICE_DURATION_MS)
 
-    def _restore_saved_recipe(self, path: Path | None) -> bool:
-        """Apply the photo's sidecar recipe; return False when a fresh recipe was used."""
+    def _restore_saved_recipe(self, path: Path | None, notices: list[str]) -> bool:
+        """Apply the photo's sidecar recipe; return False when a fresh recipe was used.
+
+        Adds a message to ``notices`` when the sidecar cannot be read.
+        """
         saved = None
         if path is not None:
             try:
                 saved = load_recipe(path)
             except SidecarError as exc:
                 logger.error("Ignoring recipe sidecar: %s", exc)
-                self._toast.show_message("Saved edits could not be read; starting fresh")
+                notices.append("Saved edits could not be read; starting fresh")
         if saved is None:
             self._session.reset_recipe()
             return False

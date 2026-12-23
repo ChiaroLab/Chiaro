@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
 
-from photoai.core.image_io import ImageData
+from photoai.core.image_io import ImageData, LoadLoss
 from photoai.core.recipe import Recipe, Step
 from photoai.core.sidecar import save_recipe, sidecar_path
 from photoai.ui import main_window as main_window_module
@@ -144,3 +144,33 @@ def test_sidecar_with_missing_steps_opens_and_stays_editable(qtbot: QtBot, tmp_p
 
     assert window._save_action.isEnabled()
     assert _ev(window) == 0.5
+
+
+def test_opening_a_photo_reports_what_was_lost(qtbot: QtBot, tmp_path: Path) -> None:
+    window = MainWindow()
+    qtbot.addWidget(window)
+    losses = tuple(LoadLoss)
+
+    window.set_image(ImageData(pixels=_photo().pixels, losses=losses), tmp_path / "p.png")
+
+    assert "Transparent" in window._toast.text()
+    assert "16-bit" in window._toast.text()
+    assert "first page" in window._toast.text()
+
+
+def test_loss_message_does_not_hide_unreadable_edits(qtbot: QtBot, tmp_path: Path) -> None:
+    path = tmp_path / "p.png"
+    sidecar_path(path).write_text("{", encoding="utf-8")
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    window.set_image(ImageData(pixels=_photo().pixels, losses=(LoadLoss.TRANSPARENCY,)), path)
+
+    assert "Saved edits could not be read" in window._toast.text()
+    assert "Transparent" in window._toast.text()
+
+
+def test_opening_an_ordinary_photo_shows_no_message(qtbot: QtBot, tmp_path: Path) -> None:
+    window = _loaded_window(qtbot, tmp_path / "p.png")
+
+    assert window._toast.isHidden()
