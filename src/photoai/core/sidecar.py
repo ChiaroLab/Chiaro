@@ -44,7 +44,7 @@ def save_recipe(image_path: Path, recipe: Recipe) -> Path:
             Path(temp_name).unlink(missing_ok=True)
         msg = f"Cannot write {target}: {exc}"
         raise SidecarError(msg) from exc
-    logger.info("Saved recipe sidecar %s", target)
+    logger.info("Saved recipe sidecar %s", target.name)
     return target
 
 

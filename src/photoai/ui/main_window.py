@@ -440,7 +440,7 @@ class MainWindow(QMainWindow):
         self._view.fit_to_window()
 
     def _start_load(self, path: Path) -> None:
-        logger.info("Starting load path=%s", path)
+        logger.info("Starting load file=%s", path.name)
         self._set_busy(True)
         job = LoadImageJob(path)
         self._io_jobs.add(job)
@@ -450,7 +450,7 @@ class MainWindow(QMainWindow):
 
     def _start_save(self, path: Path, options: ExportOptions) -> None:
         assert self._image is not None
-        logger.info("Starting save path=%s quality=%d", path, options.quality)
+        logger.info("Starting save file=%s quality=%d", path.name, options.quality)
         self._set_busy(True)
         job = SaveImageJob(
             path,
