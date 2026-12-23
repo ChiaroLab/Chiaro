@@ -95,6 +95,12 @@ class Renderer:
 
         return self._render_preview(img, recipe)
 
+    def preview_base(self, img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+        """Return a copy of the unedited preview of ``img``, keeping cached step results."""
+        self._bind_preview_source(img)
+        assert self._preview_base is not None
+        return self._preview_base.copy()
+
     def _render_full(
         self,
         img: npt.NDArray[np.float32],

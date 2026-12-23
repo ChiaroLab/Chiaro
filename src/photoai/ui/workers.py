@@ -144,7 +144,7 @@ class RenderPreviewJob(QRunnable):
             if self.clear_first:
                 self.renderer.clear()
             pixels = self.image.pixels
-            before_pixels = self.renderer.render(pixels, Recipe(), preview=True)
+            before_pixels = self.renderer.preview_base(pixels)
             after_pixels = self.renderer.render(pixels, self.recipe, preview=True)
             before = pixels_to_pixmap(before_pixels)
             after = pixels_to_pixmap(after_pixels)
