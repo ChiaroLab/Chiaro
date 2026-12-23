@@ -38,8 +38,8 @@ Agent-facing project brief: [AGENTS.md](../AGENTS.md). Longer product roadmap:
 
 Integration branch is `develop`. Release branch is `main`.
 
-1. Open feature work from `develop` and merge via PR into `develop` (no CI).
-2. When releasing, open a PR from `develop` into `main`. CI runs on that PR.
+1. Open feature work from `develop` and merge via PR into `develop`. CI runs on that PR.
+2. When releasing, open a PR from `develop` into `main`. CI runs again on that PR.
 3. After merge, tag the release as `vX.Y.Z` (CI also runs on `v*` tags).
 
 GitHub branch protection on `main` (Settings → Branches / Rulesets):
