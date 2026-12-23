@@ -104,8 +104,17 @@ def test_single_top_bar_replaces_menus_toolbars_and_dock(qtbot: QtBot, window: M
     assert window.findChildren(QToolBar) == []
     assert window.findChildren(QDockWidget) == []
     assert window._top_bar.isVisible()
-    assert window._checklist.isVisible()
     assert window._adjustments_panel.isVisible()
+
+
+def test_checklist_stays_hidden_while_analysis_is_unavailable(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    assert not window._checklist.isVisible()
+
+    window.set_image(_image(24, 16))
+
+    assert not window._checklist.isVisible()
 
 
 def test_shortcuts_survive_without_a_menu_bar(qtbot: QtBot, window: MainWindow) -> None:

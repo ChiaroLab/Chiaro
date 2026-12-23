@@ -77,8 +77,9 @@ class MainWindow(QMainWindow):
         self._view = Canvas()
         self._drop_zone = DropZone(_FORMAT_NAMES)
         self._checklist = AiChecklistPanel()
-        # There is no advisor to run yet (roadmap phases 2-4).
+        # There is no advisor to run yet (roadmap phases 2-4), so the panel stays hidden.
         self._checklist.set_analyze_available(False)
+        self._checklist.hide()
         self._adjustments_panel = AdjustmentsPanel()
         self._adjust_rail = AdjustRail()
         self._adjust_rail.hide()
