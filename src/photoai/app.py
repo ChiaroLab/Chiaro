@@ -1,7 +1,9 @@
 """Application entry point for Chiaro."""
 
+import ctypes
 import faulthandler
 import sys
+from typing import Final
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -12,6 +14,8 @@ from photoai.ui.theme import app_icon, apply_theme
 
 logger = get_logger(__name__)
 
+_WINDOWS_APP_ID: Final = "Chiaro.PhotoEditor"
+
 
 def main() -> None:
     """Launch the Chiaro desktop application."""
@@ -20,6 +24,7 @@ def main() -> None:
     log_level = get_config().logging.level
     setup_logging(log_level)
     logger.info("Starting Chiaro (log level=%s)", log_level)
+    _set_windows_app_id()
     app = QApplication(sys.argv)
     apply_theme(app)
     app.setWindowIcon(app_icon())
@@ -34,6 +39,14 @@ def main() -> None:
             f"{config_error}",
         )
     raise SystemExit(app.exec())
+
+
+def _set_windows_app_id() -> None:
+    """Give Chiaro its own taskbar identity on Windows."""
+    # Without it, Windows groups the window under python.exe and shows Python's icon.
+    if sys.platform == "win32":
+        # oledll raises OSError on failure; windll would ignore the error code.
+        ctypes.oledll.shell32.SetCurrentProcessExplicitAppUserModelID(_WINDOWS_APP_ID)
 
 
 def _load_config_error() -> ConfigError | None:

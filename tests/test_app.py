@@ -1,5 +1,7 @@
 """Startup of the application."""
 
+import ctypes
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -65,3 +67,31 @@ def test_valid_settings_are_used_without_a_message(
 
     assert warnings == []
     assert get_config().pipeline.preview_long_edge == 800
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="The taskbar identity is Windows-only")
+def test_windows_taskbar_identity_is_set_before_the_application_is_created(
+    settings_file: Path, qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The ID is process-wide, so clear what an earlier test's app.main() may have left.
+    ctypes.oledll.shell32.SetCurrentProcessExplicitAppUserModelID("Chiaro.Tests")
+    ids_at_creation: list[str | None] = []
+
+    def create_application(argv: list[str]) -> QApplication:
+        ids_at_creation.append(_windows_app_id())
+        return qapp
+
+    monkeypatch.setattr(app, "QApplication", create_application)
+
+    with pytest.raises(SystemExit):
+        app.main()
+
+    assert ids_at_creation == ["Chiaro.PhotoEditor"]
+
+
+def _windows_app_id() -> str | None:
+    app_id = ctypes.c_wchar_p()
+    ctypes.oledll.shell32.GetCurrentProcessExplicitAppUserModelID(ctypes.byref(app_id))
+    value = app_id.value
+    ctypes.windll.ole32.CoTaskMemFree(app_id)
+    return value
