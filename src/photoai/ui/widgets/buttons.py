@@ -49,9 +49,3 @@ def bind_action(button: QAbstractButton, action: QAction) -> None:
     button.setEnabled(action.isEnabled())
     button.clicked.connect(action.trigger)
     action.enabledChanged.connect(button.setEnabled)
-
-
-def mark_unavailable(button: QAbstractButton) -> None:
-    """Disable a control whose feature has no backend yet, and say so."""
-    button.setEnabled(False)
-    button.setToolTip(NOT_AVAILABLE_TOOLTIP)

@@ -4,6 +4,7 @@ import pytest
 from PySide6.QtWidgets import QAbstractButton, QDialog, QLabel, QLineEdit, QPushButton
 from pytestqt.qtbot import QtBot
 
+from photoai.core.image_io import MetadataPolicy
 from photoai.ui.export_dialog import ExportDialog, ExportOptions, is_valid_file_name
 from photoai.ui.widgets.buttons import NOT_AVAILABLE_TOOLTIP
 from photoai.ui.widgets.check_toggle import CheckToggle
@@ -99,21 +100,40 @@ def test_invalid_name_blocks_export(qtbot: QtBot) -> None:
     assert dialog.options().name == "holiday"
 
 
-def test_size_and_metadata_are_shown_but_unavailable(qtbot: QtBot) -> None:
+def _toggle(dialog: ExportDialog, name: str) -> CheckToggle:
+    return next(t for t in dialog.findChildren(CheckToggle) if t.accessibleName() == name)
+
+
+def test_location_is_left_out_unless_asked_for(qtbot: QtBot) -> None:
+    dialog = _dialog(qtbot)
+    assert dialog.options().metadata is MetadataPolicy.NO_LOCATION
+
+    _toggle(dialog, "Keep location").click()
+
+    assert dialog.options().metadata is MetadataPolicy.KEEP_ALL
+
+
+def test_dropping_metadata_also_drops_the_location(qtbot: QtBot) -> None:
+    dialog = _dialog(qtbot)
+    location = _toggle(dialog, "Keep location")
+    location.click()
+
+    _toggle(dialog, "Keep metadata").click()
+
+    assert dialog.options().metadata is MetadataPolicy.NONE
+    assert not location.isEnabled()
+
+
+def test_size_is_shown_but_unavailable(qtbot: QtBot) -> None:
     dialog = _dialog(qtbot)
     size = dialog.findChild(SegmentedControl)
-    metadata = dialog.findChild(CheckToggle)
     assert size is not None
-    assert metadata is not None
 
     assert not size.isEnabled()
     assert size.toolTip() == NOT_AVAILABLE_TOOLTIP
     assert size.current() == "Original"
     assert size.button("Original").text() == "Original\n6000×4000"
     assert size.button("Medium").text() == "Medium\n2048×1365"
-    assert metadata.isChecked()
-    assert not metadata.isEnabled()
-    assert metadata.toolTip() == NOT_AVAILABLE_TOOLTIP
 
 
 def test_size_presets_never_upscale(qtbot: QtBot) -> None:

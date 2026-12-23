@@ -8,7 +8,7 @@ import numpy.typing as npt
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 from PySide6.QtGui import QImage, QPixmap
 
-from photoai.core.image_io import ImageData, load, save, to_uint8
+from photoai.core.image_io import ImageData, MetadataPolicy, load, save, to_uint8
 from photoai.core.pipeline import Renderer
 from photoai.core.recipe import Recipe
 from photoai.log import get_logger
@@ -79,11 +79,20 @@ class LoadImageJob(QRunnable):
 class SaveImageJob(QRunnable):
     """Render the recipe at full resolution and save the result on a worker thread."""
 
-    def __init__(self, path: Path, image: ImageData, recipe: Recipe, *, quality: int = 95) -> None:
+    def __init__(
+        self,
+        path: Path,
+        image: ImageData,
+        recipe: Recipe,
+        *,
+        metadata: MetadataPolicy,
+        quality: int = 95,
+    ) -> None:
         super().__init__()
         self.path = Path(path)
         self.image = image
         self.recipe = recipe
+        self.metadata = metadata
         self.quality = quality
         self.signals = WorkerSignals()
 
@@ -92,7 +101,8 @@ class SaveImageJob(QRunnable):
         logger.info("SaveImageJob start path=%s quality=%d", self.path, self.quality)
         try:
             pixels = Renderer().render(self.image.pixels, self.recipe, preview=False)
-            save(self.path, replace(self.image, pixels=pixels), quality=self.quality)
+            edited = replace(self.image, pixels=pixels)
+            save(self.path, edited, quality=self.quality, metadata=self.metadata)
         except Exception as exc:  # noqa: BLE001 — surface any render or I/O failure to UI
             logger.exception("SaveImageJob failed path=%s", self.path)
             self.signals.error.emit(str(exc))

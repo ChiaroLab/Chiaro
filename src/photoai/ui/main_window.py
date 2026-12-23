@@ -33,7 +33,7 @@ from photoai.ui.canvas import Canvas
 from photoai.ui.crop_presets import CROP_PRESETS, DEFAULT_CROP_PRESET, centered_crop
 from photoai.ui.editor_session import EditorSession
 from photoai.ui.empty_state import DropZone
-from photoai.ui.export_dialog import ExportDialog
+from photoai.ui.export_dialog import ExportDialog, ExportOptions
 from photoai.ui.panels.adjustments import AdjustmentsPanel, AdjustRail
 from photoai.ui.panels.ai_checklist import AiChecklistPanel, ChecklistState
 from photoai.ui.theme import set_style_property
@@ -201,7 +201,7 @@ class MainWindow(QMainWindow):
                 "This would replace your original photo. Choose another name or folder.",
             )
             return
-        self._start_save(path, options.quality)
+        self._start_save(path, options)
 
     def _build_actions(self) -> None:
         self._open_action = QAction("Open…", self)
@@ -397,11 +397,17 @@ class MainWindow(QMainWindow):
         job.signals.error.connect(lambda message, j=job: self._on_io_error(message, j))
         self._pool.start(job)
 
-    def _start_save(self, path: Path, quality: int) -> None:
+    def _start_save(self, path: Path, options: ExportOptions) -> None:
         assert self._image is not None
-        logger.info("Starting save path=%s quality=%d", path, quality)
+        logger.info("Starting save path=%s quality=%d", path, options.quality)
         self._set_busy(True)
-        job = SaveImageJob(path, self._image, self._session.recipe, quality=quality)
+        job = SaveImageJob(
+            path,
+            self._image,
+            self._session.recipe,
+            metadata=options.metadata,
+            quality=options.quality,
+        )
         self._io_jobs.add(job)
         job.signals.saved.connect(lambda p, j=job: self._on_saved(p, j))
         job.signals.error.connect(lambda message, j=job: self._on_io_error(message, j))
