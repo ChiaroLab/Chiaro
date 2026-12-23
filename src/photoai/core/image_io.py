@@ -200,6 +200,7 @@ def to_uint8(pixels: npt.NDArray[np.floating]) -> npt.NDArray[np.uint8]:
     """Convert float RGB in [0, 1] to a C-contiguous uint8 array."""
     scaled = np.asarray(pixels) * _UINT8_MAX
     np.clip(scaled, 0, _UINT8_MAX, out=scaled)
+    np.rint(scaled, out=scaled)
     return np.ascontiguousarray(scaled.astype(np.uint8))
 
 

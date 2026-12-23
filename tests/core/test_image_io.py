@@ -111,12 +111,18 @@ def test_unsupported_suffix_raises(tmp_path: Path) -> None:
         save(tmp_path / "out.bmp", ImageData(pixels=pixels))
 
 
+def test_to_uint8_rounds_to_the_nearest_level() -> None:
+    pixels = np.array([[[10.4, 10.6, 254.9]]], dtype=np.float32) / 255
+
+    assert to_uint8(pixels).tolist() == [[[10, 11, 255]]]
+
+
 def test_to_uint8_clips_and_scales() -> None:
     pixels = np.array([[[-0.5, 0.0, 1.0], [0.5, 2.0, 1.0]]], dtype=np.float32)
     result = to_uint8(pixels)
     assert result.dtype == np.uint8
     assert result.flags["C_CONTIGUOUS"]
-    assert result.tolist() == [[[0, 0, 255], [127, 255, 255]]]
+    assert result.tolist() == [[[0, 0, 255], [128, 255, 255]]]
 
 
 def test_malformed_exif_is_ignored_and_logged(
@@ -484,6 +490,7 @@ def test_embedded_tiff_thumbnail_is_not_a_page(tmp_path: Path) -> None:
     assert load(path).losses == ()
 
 
+@pytest.mark.filterwarnings("ignore:Corrupt EXIF data")
 def test_damaged_second_page_does_not_stop_the_first_from_opening(tmp_path: Path) -> None:
     path = tmp_path / "scan.tif"
     Image.new("RGB", (4, 4), "red").save(path)
