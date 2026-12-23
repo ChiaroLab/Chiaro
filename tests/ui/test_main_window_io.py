@@ -7,7 +7,8 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from photoai.core.image_io import ImageData
-from photoai.core.sidecar import sidecar_path
+from photoai.core.recipe import Recipe, Step
+from photoai.core.sidecar import save_recipe, sidecar_path
 from photoai.ui import main_window as main_window_module
 from photoai.ui.main_window import MainWindow
 
@@ -122,3 +123,24 @@ def test_save_edits_failure_shows_error(
     window.save_edits()
 
     assert len(shown) == 1
+
+
+def test_sidecar_with_invalid_utf8_still_opens_photo(qtbot: QtBot, tmp_path: Path) -> None:
+    path = tmp_path / "p.png"
+    sidecar_path(path).write_bytes(b"\xff\xfe\x80")
+
+    window = _loaded_window(qtbot, path)
+
+    assert window._save_action.isEnabled()
+    assert _ev(window) == 0.0
+
+
+def test_sidecar_with_missing_steps_opens_and_stays_editable(qtbot: QtBot, tmp_path: Path) -> None:
+    path = tmp_path / "p.png"
+    save_recipe(path, Recipe(steps=[Step(op="contrast", params={"amount": 10})]))
+
+    window = _loaded_window(qtbot, path)
+    window.session.set_param("exposure", "ev", 0.5)
+
+    assert window._save_action.isEnabled()
+    assert _ev(window) == 0.5

@@ -120,4 +120,4 @@ always 8-bit.
 | Contents | Slider values and crop, as JSON; no image data |
 
 A file that cannot be read is ignored and left unchanged, and the photo opens without
-edits.
+edits. Adjustments missing from the file start at their default values.
