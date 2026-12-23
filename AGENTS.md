@@ -18,8 +18,9 @@
  
 ### Errors and logging
 - Catch specific exceptions. No bare `except:` and no silently swallowed errors.
-- Validate external input (files, AI provider responses) where it enters. Check recipe params against the registry limits.
-- Use `logging`, not `print`. Never log API keys or image data.
+- Validate external input (files, saved recipes, AI model output) where it enters. Check recipe params against the registry limits.
+- Use `logging`, not `print`. Never log image data.
+- Chiaro is local-only: no network calls, telemetry or automatic downloads.
  
 ### Comments
 - Comments explain why, not what. Add a short docstring to public functions whose behavior isn't obvious from the signature.

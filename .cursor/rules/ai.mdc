@@ -1,9 +1,10 @@
 # .cursor/rules/ai.mdc
 ---
-description: AI providers and advisor
+description: Local AI detection and advisor
 globs: src/photoai/ai/**/*.py
 alwaysApply: false
 ---
-- Providers implement the VisionProvider protocol; UI never imports a provider directly.
+- Inference runs on this computer; never send photos or data derived from them over the network.
+- Detectors implement the ProblemDetector protocol; UI never imports a detector directly.
 - Model output is parsed into Pydantic models and clamped to each op's param range.
-- API keys come from env vars / keyring, never from code. Tests use FakeProvider.
+- Tests use FakeDetector.
