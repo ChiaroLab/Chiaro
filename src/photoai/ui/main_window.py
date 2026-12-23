@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from photoai.core.image_io import ImageData
+from photoai.core.ops.rotate import rotated_size
 from photoai.core.sidecar import load_recipe, save_recipe
 from photoai.exceptions import SidecarError
 from photoai.log import get_logger
@@ -50,6 +51,7 @@ _SAVE_FILTER_BY_SUFFIX: Final = {
     ".tif": "TIFF (*.tif *.tiff)",
 }
 _CROP_OP: Final = "crop"
+_ROTATE_OP: Final = "rotate"
 # Crop params are recomputed floats; this is far below one pixel on any photo.
 _CROP_MATCH_TOLERANCE: Final = 1e-6
 _NO_PHOTO_TEXT: Final = "No photo open"
@@ -295,7 +297,7 @@ class MainWindow(QMainWindow):
         self._session.recipe_changed.connect(self._adjustments_panel.show_recipe)
         self._session.history_changed.connect(self._on_history_changed)
 
-        self._adjustments_panel.param_changed.connect(self._session.set_param)
+        self._adjustments_panel.param_changed.connect(self._on_param_changed)
         self._adjustments_panel.edit_started.connect(self._session.begin_edit)
         self._adjustments_panel.edit_finished.connect(self._session.end_edit)
         self._adjustments_panel.crop_preset_selected.connect(self._apply_crop_preset)
@@ -344,10 +346,26 @@ class MainWindow(QMainWindow):
         stem = self._image_path.stem if self._image_path is not None else "photo"
         return f"{stem}-edited"
 
+    def _on_param_changed(self, op: str, name: str, value: float) -> None:
+        with self._session.edit_group():
+            self._session.set_param(op, name, value)
+            preset = self._adjustments_panel.crop_preset()
+            if op == _ROTATE_OP and preset != DEFAULT_CROP_PRESET:
+                # Rotating changes the frame's shape, which the preset's rectangle depends on.
+                self._apply_crop_preset(preset)
+
+    def _step_params(self, op: str) -> dict[str, float]:
+        return next(step.params for step in self._session.recipe.steps if step.op == op)
+
+    def _size_before_crop(self, image: ImageData) -> tuple[int, int]:
+        """Return the (width, height) the crop op receives, after any rotation."""
+        height, width = image.pixels.shape[:2]
+        return rotated_size(width, height, self._step_params(_ROTATE_OP)["angle"])
+
     def _apply_crop_preset(self, preset: str) -> None:
         if self._image is None:
             return
-        height, width = self._image.pixels.shape[:2]
+        width, height = self._size_before_crop(self._image)
         crop = centered_crop(width, height, CROP_PRESETS[preset])
         # The four updates share one debounced render and one undo step.
         with self._session.edit_group():
@@ -366,8 +384,8 @@ class MainWindow(QMainWindow):
         """Select the preset whose rectangle the restored crop params match, else the default."""
         selected = DEFAULT_CROP_PRESET
         if self._image is not None:
-            height, width = self._image.pixels.shape[:2]
-            restored = next(s.params for s in self._session.recipe.steps if s.op == _CROP_OP)
+            width, height = self._size_before_crop(self._image)
+            restored = self._step_params(_CROP_OP)
             for key, aspect in CROP_PRESETS.items():
                 expected = centered_crop(width, height, aspect)
                 if all(

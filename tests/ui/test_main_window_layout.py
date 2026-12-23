@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
 from pytestqt.qtbot import QtBot
 
 from photoai.core.image_io import ImageData, MetadataPolicy, load
+from photoai.core.pipeline import Renderer
+from photoai.core.sidecar import save_recipe
 from photoai.ui.canvas import CompareMode
 from photoai.ui.empty_state import DropZone
 from photoai.ui.export_dialog import ExportDialog, ExportOptions
@@ -247,6 +249,57 @@ def test_crop_preset_without_a_photo_changes_nothing(qtbot: QtBot, window: MainW
     window._adjustments_panel._crop.button("1:1").click()
 
     assert _crop_params(window) == before
+
+
+def _rendered_aspect(window: MainWindow) -> float:
+    assert window.image is not None
+    out = Renderer().render(window.image.pixels, window.session.recipe, preview=False)
+    return out.shape[1] / out.shape[0]
+
+
+@pytest.mark.parametrize("angle", [5.0, 90.0])
+@pytest.mark.parametrize(("preset", "aspect"), [("1:1", 1.0), ("4:5", 4 / 5), ("16:9", 16 / 9)])
+def test_crop_preset_keeps_its_shape_on_a_rotated_photo(
+    qtbot: QtBot, window: MainWindow, angle: float, preset: str, aspect: float
+) -> None:
+    window.set_image(_image(400, 300))
+    window._adjustments_panel.param_changed.emit("rotate", "angle", angle)
+
+    window._adjustments_panel._crop.button(preset).click()
+
+    assert _rendered_aspect(window) == pytest.approx(aspect, rel=0.02)
+
+
+def test_rotating_after_a_crop_preset_keeps_the_shape_in_one_undo_step(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    window.set_image(_image(400, 300))
+    window._adjustments_panel._crop.button("1:1").click()
+    crop_before = _crop_params(window)
+
+    window._adjustments_panel.param_changed.emit("rotate", "angle", 90.0)
+    assert _rendered_aspect(window) == pytest.approx(1.0, rel=0.02)
+    assert window._adjustments_panel.crop_preset() == "1:1"
+
+    window._undo_action.trigger()
+    assert _crop_params(window) == crop_before
+    assert _rendered_aspect(window) == pytest.approx(1.0, rel=0.02)
+
+
+def test_crop_preset_of_a_rotated_photo_is_selected_on_reopen(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path
+) -> None:
+    path = tmp_path / "photo.png"
+    window.set_image(_image(400, 300))
+    window._adjustments_panel.param_changed.emit("rotate", "angle", 90.0)
+    window._adjustments_panel._crop.button("16:9").click()
+    save_recipe(path, window.session.recipe)
+    window._adjustments_panel._crop.button("Original").click()
+
+    window.set_image(_image(400, 300), path)
+
+    assert window._adjustments_panel.crop_preset() == "16:9"
+    assert _rendered_aspect(window) == pytest.approx(16 / 9, rel=0.02)
 
 
 def test_dropping_a_supported_image_loads_it(qtbot: QtBot, window: MainWindow) -> None:

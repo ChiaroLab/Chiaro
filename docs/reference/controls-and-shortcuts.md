@@ -38,7 +38,7 @@ every slider in the group, but not the crop. The arrow at the top collapses the 
 | Color | **Vibrance** | −100 to +100 | 0 | Weakens or strengthens colors, mostly muted ones |
 | Detail | **Sharpen** | 0 to 200 | 0 | Strength of sharpening |
 | Detail | **Radius** | 0.5 to 3.0 | 1.0 | Width of the sharpened edges, in full-resolution pixels; no effect when **Sharpen** is 0 |
-| Geometry | **Straighten** | −180.0° to +180.0° | 0.0° | Rotates clockwise (negative) or counterclockwise (positive); fills the corners with black |
+| Geometry | **Straighten** | −180.0° to +180.0° | 0.0° | Rotates clockwise (negative) or counterclockwise (positive); trims the empty corners |
 
 ### Crop presets
 
@@ -49,8 +49,8 @@ every slider in the group, but not the crop. The arrow at the top collapses the 
 | **4:5** | Portrait |
 | **16:9** | Widescreen |
 
-Crops are centered. The crop is calculated from the photo's shape before straightening
-and applied after it, so the resulting ratio is exact only when **Straighten** is 0.0°.
+Crops are centered. The crop is calculated from the straightened photo, and recalculated
+when **Straighten** changes. The ratio is exact to the nearest pixel.
 
 ### Histogram
 
