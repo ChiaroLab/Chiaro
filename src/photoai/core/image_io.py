@@ -71,7 +71,9 @@ def load(path: Path) -> ImageData:
 
 def to_uint8(pixels: npt.NDArray[np.floating]) -> npt.NDArray[np.uint8]:
     """Convert float RGB in [0, 1] to a C-contiguous uint8 array."""
-    return np.ascontiguousarray(np.clip(np.asarray(pixels) * _UINT8_MAX, 0, _UINT8_MAX).astype(np.uint8))
+    return np.ascontiguousarray(
+        np.clip(np.asarray(pixels) * _UINT8_MAX, 0, _UINT8_MAX).astype(np.uint8)
+    )
 
 
 def save(
