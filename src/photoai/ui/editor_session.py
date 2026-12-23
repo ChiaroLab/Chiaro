@@ -3,6 +3,7 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 
+import shiboken6
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QPixmap
 
@@ -230,6 +231,8 @@ class EditorSession(QObject):
         after: object,
         job: RenderPreviewJob,
     ) -> None:
+        if not shiboken6.isValid(self):
+            return  # the window closed while this preview was rendering
         self._inflight.discard(job)
         self._render_running = False
         pending = self._pending_render
@@ -254,6 +257,8 @@ class EditorSession(QObject):
             self._render_preview()
 
     def _on_preview_error(self, message: str, job: RenderPreviewJob) -> None:
+        if not shiboken6.isValid(self):
+            return  # the window closed while this preview was rendering
         self._inflight.discard(job)
         self._render_running = False
         pending = self._pending_render
