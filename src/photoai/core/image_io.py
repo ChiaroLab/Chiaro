@@ -26,6 +26,9 @@ _MAKER_NOTE_TAG = 0x927C
 _LOCATION_TAGS = (0x8825, 0x02BC, 0x83BB, 0x8649)
 _EXIF_ERRORS = (OSError, SyntaxError, TypeError, ValueError, struct.error)
 _UINT8_MAX = 255.0
+_UINT16_MAX = 65535.0
+_GRAY_16_BIT_MODE_PREFIX = "I;16"  # Pillow adds a byte-order suffix, as in "I;16B"
+_GRAY_32_BIT_MODES = {"I", "F"}
 
 
 class MetadataPolicy(Enum):
@@ -62,11 +65,23 @@ def load(path: Path) -> ImageData:
 
         exif_bytes = _exif_bytes_with_normal_orientation(oriented)
 
-        rgb = oriented.convert("RGB")
-        arr = np.asarray(rgb, dtype=np.float32) / 255.0
-        pixels = np.clip(arr, 0.0, 1.0).astype(np.float32, copy=False)
+        pixels = _to_rgb_float32(oriented)
 
     return ImageData(pixels=pixels, exif=exif_bytes, icc_profile=icc)
+
+
+def _to_rgb_float32(img: Image.Image) -> npt.NDArray[np.float32]:
+    """Return the pixels as (H, W, 3) RGB in [0, 1]."""
+    if img.mode in _GRAY_32_BIT_MODES:
+        # Files do not say which value is white, so any scaling would be a guess.
+        msg = "32-bit grayscale images are not supported. Convert the image to 8 or 16 bits."
+        raise ValueError(msg)
+    if img.mode.startswith(_GRAY_16_BIT_MODE_PREFIX):
+        # convert("RGB") would clip 16-bit values at 255 instead of scaling them.
+        gray = np.asarray(img).astype(np.float32) / _UINT16_MAX
+        return np.repeat(gray[..., np.newaxis], 3, axis=2)
+    arr = np.asarray(img.convert("RGB"), dtype=np.float32) / _UINT8_MAX
+    return np.clip(arr, 0.0, 1.0).astype(np.float32, copy=False)
 
 
 def to_uint8(pixels: npt.NDArray[np.floating]) -> npt.NDArray[np.uint8]:

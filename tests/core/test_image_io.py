@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -201,3 +202,55 @@ def test_unreadable_exif_is_dropped_when_location_must_go(tmp_path: Path) -> Non
     save(out, image, metadata=MetadataPolicy.NO_LOCATION)
 
     assert _LOCATION_MARKER not in out.read_bytes()
+
+
+_UINT16_MAX = 65535
+
+
+def _gray_gradient_uint16() -> npt.NDArray[np.uint16]:
+    return np.linspace(0, _UINT16_MAX, 64 * 32).astype(np.uint16).reshape(32, 64)
+
+
+def _assert_gray_pixels(
+    pixels: npt.NDArray[np.float32], expected_gray: npt.NDArray[np.uint16]
+) -> None:
+    assert pixels.dtype == np.float32
+    assert pixels.shape == (*expected_gray.shape, 3)
+    expected = expected_gray[..., np.newaxis] / _UINT16_MAX
+    np.testing.assert_allclose(pixels, np.broadcast_to(expected, pixels.shape), atol=1e-6)
+
+
+@pytest.mark.parametrize("name", ["gray.png", "gray.tif"])
+def test_16_bit_grayscale_keeps_its_tones(tmp_path: Path, name: str) -> None:
+    gray = _gray_gradient_uint16()
+    Image.fromarray(gray).save(tmp_path / name)
+
+    _assert_gray_pixels(load(tmp_path / name).pixels, gray)
+
+
+def test_big_endian_16_bit_grayscale_keeps_its_tones(tmp_path: Path) -> None:
+    gray = _gray_gradient_uint16()
+    path = tmp_path / "gray.tif"
+    height, width = gray.shape
+    Image.frombytes("I;16B", (width, height), gray.astype(">u2").tobytes()).save(path)
+
+    _assert_gray_pixels(load(path).pixels, gray)
+
+
+def test_16_bit_grayscale_honors_exif_orientation(tmp_path: Path) -> None:
+    gray = _gray_gradient_uint16()
+    exif = Image.Exif()
+    exif[_ORIENTATION_TAG] = 6  # rotate 90 degrees clockwise to display
+    path = tmp_path / "gray.png"
+    Image.fromarray(gray).save(path, exif=exif)
+
+    _assert_gray_pixels(load(path).pixels, np.rot90(gray, k=-1))
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.float32])
+def test_32_bit_grayscale_is_refused(tmp_path: Path, dtype: type[np.generic]) -> None:
+    path = tmp_path / "gray.tif"
+    Image.fromarray(np.ones((8, 8), dtype=dtype)).save(path)
+
+    with pytest.raises(ValueError, match="32-bit"):
+        load(path)
