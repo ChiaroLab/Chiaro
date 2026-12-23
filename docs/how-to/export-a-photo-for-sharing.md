@@ -19,7 +19,8 @@ revealing where it was taken.
 6. Click **Export**, choose a folder and save.
 
 "Exported" and the file name appear when the file is ready. A large photo can take
-several seconds.
+several seconds. If you close the window before then, Chiaro finishes the export first and
+then closes.
 
 The export has the photo's full size, minus any crop. The **Size** options are not
 available yet, so if you need smaller dimensions, resize the file in another app.

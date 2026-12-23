@@ -63,7 +63,7 @@ _LOSS_MESSAGES: Final = {
     LoadLoss.OTHER_PAGES: "Only the first page was opened",
 }
 # Longer than a confirmation, because these messages are unexpected.
-_OPEN_NOTICE_DURATION_MS: Final = 6000
+_NOTICE_DURATION_MS: Final = 6000
 logger = get_logger(__name__)
 
 
@@ -80,6 +80,7 @@ class MainWindow(QMainWindow):
         self._image_path: Path | None = None
         self._saved_recipe: Recipe | None = None
         self._busy = False
+        self._close_when_idle = False
         self._pool = QThreadPool.globalInstance()
         # Retain I/O jobs until signals fire (same lifetime issue as preview jobs).
         self._io_jobs: set[LoadImageJob | SaveImageJob] = set()
@@ -146,7 +147,7 @@ class MainWindow(QMainWindow):
         self._save_edits_action.setEnabled(path is not None)
         self._set_photo_loaded(True)
         if notices:
-            self._toast.show_message(". ".join(notices), _OPEN_NOTICE_DURATION_MS)
+            self._toast.show_message(". ".join(notices), _NOTICE_DURATION_MS)
 
     def _restore_saved_recipe(self, path: Path | None, notices: list[str]) -> bool:
         """Apply the photo's sidecar recipe; return False when a fresh recipe was used.
@@ -469,16 +470,20 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
         if isinstance(data, ImageData):
             self.set_image(data, job.path)
+        self._close_if_requested()
 
     def _on_saved(self, path: object, job: SaveImageJob) -> None:
         self._io_jobs.discard(job)
         self._set_busy(False)
         name = path.name if isinstance(path, Path) else str(path)
         self._toast.show_message(f"Exported {name}")
+        self._close_if_requested()
 
     def _on_io_error(self, message: str, job: LoadImageJob | SaveImageJob) -> None:
         self._io_jobs.discard(job)
         self._set_busy(False)
+        # The user may want to try again, so a failure cancels a waiting close.
+        self._close_when_idle = False
         logger.error("I/O error: %s", message)
         QMessageBox.critical(self, "Image I/O Error", message)
 
@@ -520,11 +525,24 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self, lambda: self._open_path(path))
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt override
+        if self._busy:
+            # Closing now would lose the result, including any error message.
+            self._close_when_idle = True
+            self._toast.show_message(
+                "Chiaro will close when the photo is finished", _NOTICE_DURATION_MS
+            )
+            event.ignore()
+            return
         if not self._may_discard_edits():
             event.ignore()
             return
         self._pool.waitForDone(1000)
         super().closeEvent(event)
+
+    def _close_if_requested(self) -> None:
+        if self._close_when_idle:
+            self._close_when_idle = False
+            self.close()
 
 
 def _ask_to_save_edits(parent: QWidget, photo_name: str) -> QMessageBox.StandardButton:
