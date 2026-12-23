@@ -194,6 +194,13 @@ class MainWindow(QMainWindow):
         if not path_str:
             return
         path = _ensure_suffix(Path(path_str), selected_filter)
+        if self._image_path is not None and _is_same_file(path, self._image_path):
+            QMessageBox.warning(
+                self,
+                "Export photo",
+                "This would replace your original photo. Choose another name or folder.",
+            )
+            return
         self._start_save(path, options.quality)
 
     def _build_actions(self) -> None:
@@ -394,7 +401,7 @@ class MainWindow(QMainWindow):
         assert self._image is not None
         logger.info("Starting save path=%s quality=%d", path, quality)
         self._set_busy(True)
-        job = SaveImageJob(path, self._image, quality=quality)
+        job = SaveImageJob(path, self._image, self._session.recipe, quality=quality)
         self._io_jobs.add(job)
         job.signals.saved.connect(lambda p, j=job: self._on_saved(p, j))
         job.signals.error.connect(lambda message, j=job: self._on_io_error(message, j))
@@ -471,6 +478,11 @@ def _ensure_suffix(path: Path, selected_filter: str) -> Path:
     if "tiff" in lowered or "tif" in lowered:
         return path.with_suffix(".tif")
     return path
+
+
+def _is_same_file(first: Path, second: Path) -> bool:
+    """Return True when both paths exist and name the same file, also through links."""
+    return first.exists() and second.exists() and first.samefile(second)
 
 
 def _dropped_image_path(mime: QMimeData) -> Path | None:

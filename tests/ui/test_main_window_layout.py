@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
     QMenuBar,
+    QMessageBox,
     QPushButton,
     QToolBar,
 )
@@ -442,3 +443,45 @@ def test_opening_a_photo_clears_the_undo_history(qtbot: QtBot, window: MainWindo
     window.set_image(_image(50, 40))
 
     assert not window._undo_action.isEnabled()
+
+
+def _choose_export_path(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    """Answer both export dialogs so that the photo is exported to ``path``."""
+    monkeypatch.setattr(ExportDialog, "exec", lambda _self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: (str(path), ""))
+
+
+def test_export_applies_the_edits_at_full_resolution(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.set_image(_image(2400, 1800))  # larger than the preview
+    window.session.set_param("exposure", "ev", -1.0)
+    window._adjustments_panel._crop.button("1:1").click()
+    target = tmp_path / "out.png"
+    _choose_export_path(monkeypatch, target)
+
+    window.save_image_as()
+    qtbot.waitUntil(lambda: window._toast.text() == "Exported out.png", timeout=10_000)
+
+    exported = load(target).pixels
+    assert exported.shape == (1800, 1800, 3)
+    # One stop down halves the photo's green value of 0.5.
+    assert exported[0, 0] == pytest.approx([0.0, 0.25, 0.0], abs=1 / 255)
+
+
+def test_export_onto_the_open_photo_is_refused(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "photo.jpg"
+    original = _FIXTURE.read_bytes()
+    source.write_bytes(original)
+    window.set_image(load(source), source)
+    _choose_export_path(monkeypatch, source)
+    warnings: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+
+    window.save_image_as()
+    qtbot.waitUntil(lambda: not window._busy, timeout=10_000)
+
+    assert len(warnings) == 1
+    assert source.read_bytes() == original

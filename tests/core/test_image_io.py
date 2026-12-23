@@ -125,3 +125,17 @@ def test_malformed_exif_is_ignored_and_logged(
     with caplog.at_level("WARNING"):
         assert _exif_bytes_with_normal_orientation(img) is None
     assert "unreadable EXIF" in caplog.text
+
+
+def test_failed_save_keeps_the_existing_file(tmp_path: Path) -> None:
+    target = tmp_path / "photo.jpg"
+    target.write_bytes(b"precious")
+    # JPEG cannot store an EXIF block this large, so encoding fails partway.
+    oversized_exif = b"Exif\x00\x00" + bytes(70_000)
+    image = ImageData(pixels=np.zeros((8, 8, 3), dtype=np.float32), exif=oversized_exif)
+
+    with pytest.raises(ValueError, match="EXIF"):
+        save(target, image)
+
+    assert target.read_bytes() == b"precious"
+    assert list(tmp_path.iterdir()) == [target]

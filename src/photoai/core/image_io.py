@@ -3,6 +3,7 @@
 import struct
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import numpy.typing as npt
@@ -66,7 +67,10 @@ def save(
     *,
     quality: int = 95,
 ) -> None:
-    """Save float32 RGB to JPEG/PNG/TIFF; preserve EXIF/ICC when available."""
+    """Save float32 RGB to JPEG/PNG/TIFF; preserve EXIF/ICC when available.
+
+    An existing file at ``path`` is replaced only once the new one is complete.
+    """
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix not in _SUPPORTED_SUFFIXES:
@@ -82,7 +86,13 @@ def save(
 
     pil_img = Image.fromarray(to_uint8(pixels), mode="RGB")
 
-    _write(pil_img, path, exif=exif, icc_profile=icc_profile, quality=quality)
+    # Same folder, so the final replace stays on one filesystem and is atomic.
+    temp_path = path.with_name(f".{uuid4().hex}{suffix}")
+    try:
+        _write(pil_img, temp_path, exif=exif, icc_profile=icc_profile, quality=quality)
+        temp_path.replace(path)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def _unpack(

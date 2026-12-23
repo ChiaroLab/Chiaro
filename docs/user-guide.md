@@ -11,8 +11,7 @@ How to install and use Chiaro with the features available today.
 - Export to JPEG, PNG, or TIFF (with a JPEG quality slider)
 
 The AI checklist on the left is shown, but **Analyze photo** is not available
-yet. Export writes the original image: slider edits are previewed but not yet
-saved to the file.
+yet.
 
 ## Requirements
 
@@ -70,8 +69,11 @@ canvas (fit-to-window by default).
 5. Saving runs in the background. On success, a short confirmation appears at the
    bottom of the window.
 
+Your edits are applied to the full-resolution photo. The original is protected:
+Chiaro refuses to export onto the photo you have open.
+
 The Size and Keep metadata options are shown but not available yet: the photo is
-exported at its original size.
+not resized, though cropping and straightening change its dimensions.
 
 EXIF and ICC profile data are preserved when the original image provided them.
 
