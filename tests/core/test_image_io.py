@@ -3,13 +3,16 @@
 import struct
 from pathlib import Path
 
+import cv2
 import numpy as np
 import numpy.typing as npt
 import pytest
 from PIL import Image, ImageCms
 
+from photoai.core import image_io
 from photoai.core.image_io import (
     ImageData,
+    LoadLoss,
     MetadataPolicy,
     _exif_bytes_with_normal_orientation,
     load,
@@ -108,12 +111,18 @@ def test_unsupported_suffix_raises(tmp_path: Path) -> None:
         save(tmp_path / "out.bmp", ImageData(pixels=pixels))
 
 
+def test_to_uint8_rounds_to_the_nearest_level() -> None:
+    pixels = np.array([[[10.4, 10.6, 254.9]]], dtype=np.float32) / 255
+
+    assert to_uint8(pixels).tolist() == [[[10, 11, 255]]]
+
+
 def test_to_uint8_clips_and_scales() -> None:
     pixels = np.array([[[-0.5, 0.0, 1.0], [0.5, 2.0, 1.0]]], dtype=np.float32)
     result = to_uint8(pixels)
     assert result.dtype == np.uint8
     assert result.flags["C_CONTIGUOUS"]
-    assert result.tolist() == [[[0, 0, 255], [127, 255, 255]]]
+    assert result.tolist() == [[[0, 0, 255], [128, 255, 255]]]
 
 
 def test_malformed_exif_is_ignored_and_logged(
@@ -350,6 +359,49 @@ def test_unusable_profile_is_ignored_and_logged(
     assert "color profile" in caplog.text
 
 
+# CIELAB colors in the 8-bit encoding of ICC profiles.
+_LAB_WHITE = (255, 128, 128)
+_LAB_BLACK = (0, 128, 128)
+_LAB_CYAN_INK = (145, 118, 96)
+# _LAB_CYAN_INK in sRGB; converting without the profile would give (0, 255, 255).
+_SRGB_CYAN_INK = [80, 144, 192]
+
+
+def _cmyk_profile() -> bytes:
+    """Return a minimal printer profile: paper is white, cyan ink is a dull blue."""
+    grid = [_LAB_BLACK] * 16  # one color for each on/off combination of C, M, Y and K
+    grid[0b0000] = _LAB_WHITE
+    grid[0b1000] = _LAB_CYAN_INK
+    identity_matrix = (65536, 0, 0, 0, 65536, 0, 0, 0, 65536)
+    identity_curve = bytes(range(256))
+    lookup_table = (
+        struct.pack(">4sI4B9i", b"mft1", 0, 4, 3, 2, 0, *identity_matrix)
+        + identity_curve * 4
+        + bytes(value for color in grid for value in color)
+        + identity_curve * 3
+    )
+    data_offset = _ICC_HEADER_SIZE + 4 + 12
+    header = bytearray(_srgb_profile()[:_ICC_HEADER_SIZE])
+    struct.pack_into(">I", header, 0, data_offset + len(lookup_table))
+    # Version 2.4, printer class, CMYK device colors, CIELAB connection space.
+    struct.pack_into(">I4s4s4s", header, 8, 0x02400000, b"prtr", b"CMYK", b"Lab ")
+    tag_table = struct.pack(">I4sII", 1, b"A2B0", data_offset, len(lookup_table))
+    return bytes(header) + tag_table + lookup_table
+
+
+@pytest.mark.parametrize("suffix", [".jpg", ".tif"])
+def test_cmyk_colors_are_converted_with_their_profile(tmp_path: Path, suffix: str) -> None:
+    path = tmp_path / f"print{suffix}"
+    img = Image.new("CMYK", (32, 16), (255, 0, 0, 0))
+    img.paste((0, 0, 0, 0), (16, 0, 32, 16))
+    img.save(path, icc_profile=_cmyk_profile())
+
+    data = load(path)
+
+    np.testing.assert_allclose(_first_pixel_uint8(data), _SRGB_CYAN_INK, atol=2)
+    np.testing.assert_allclose(data.pixels[0, -1], 1.0, atol=1 / 255)
+
+
 @pytest.mark.parametrize("mode", ["RGB", "CMYK"])
 @pytest.mark.parametrize("suffix", [".jpg", ".png", ".tif"])
 def test_export_is_tagged_as_srgb(tmp_path: Path, mode: str, suffix: str) -> None:
@@ -361,3 +413,134 @@ def test_export_is_tagged_as_srgb(tmp_path: Path, mode: str, suffix: str) -> Non
 
     with Image.open(out) as exported:
         assert _is_tagged_srgb(exported)
+
+
+def test_oversized_photo_is_refused_before_decoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "huge.png"
+    Image.new("RGB", (20, 10)).save(path)
+    monkeypatch.setattr(image_io, "_MAX_PIXELS", 199)
+    monkeypatch.setattr(Image.Image, "convert", lambda *_: pytest.fail("decoded the photo"))
+
+    with pytest.raises(ValueError, match="too large"):
+        load(path)
+
+
+def _half_transparent_photo(mode: str) -> Image.Image:
+    """Return a 2x1 image: a visible dark pixel, then a hidden one."""
+    img = Image.new("RGBA", (2, 1), (40, 40, 40, 255))
+    img.putpixel((1, 0), (40, 40, 40, 0))
+    return img.convert(mode)
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA"])
+@pytest.mark.parametrize("suffix", [".png", ".tif"])
+def test_transparent_areas_become_white(tmp_path: Path, mode: str, suffix: str) -> None:
+    path = tmp_path / f"photo{suffix}"
+    _half_transparent_photo(mode).save(path)
+
+    data = load(path)
+
+    assert _first_pixel_uint8(data) == [40, 40, 40]
+    assert data.pixels[0, 1].tolist() == [1.0, 1.0, 1.0]
+    assert data.losses == (LoadLoss.TRANSPARENCY,)
+
+
+def test_transparent_palette_color_becomes_white(tmp_path: Path) -> None:
+    img = Image.new("P", (2, 1), 0)
+    img.putpalette([200, 100, 50, 0, 0, 0])
+    img.putpixel((1, 0), 1)
+    img.save(tmp_path / "photo.png", transparency=1)
+
+    data = load(tmp_path / "photo.png")
+
+    assert _first_pixel_uint8(data) == [200, 100, 50]
+    assert data.pixels[0, 1].tolist() == [1.0, 1.0, 1.0]
+
+
+def test_partly_transparent_pixels_blend_with_white(tmp_path: Path) -> None:
+    Image.new("RGBA", (1, 1), (0, 0, 0, 51)).save(tmp_path / "photo.png")
+
+    assert _first_pixel_uint8(load(tmp_path / "photo.png")) == [204, 204, 204]
+
+
+def test_opaque_alpha_channel_loses_nothing(tmp_path: Path) -> None:
+    Image.new("RGBA", (2, 2), (200, 100, 50, 255)).save(tmp_path / "photo.png")
+
+    data = load(tmp_path / "photo.png")
+
+    assert _first_pixel_uint8(data) == [200, 100, 50]
+    assert data.losses == ()
+
+
+def test_transparent_grayscale_photo_keeps_its_color_profile(tmp_path: Path) -> None:
+    img = Image.new("LA", (2, 1), (128, 255))
+    img.putpixel((1, 0), (128, 0))
+    img.save(tmp_path / "photo.png", icc_profile=_linear_gray_profile())
+
+    data = load(tmp_path / "photo.png")
+
+    np.testing.assert_allclose(_first_pixel_uint8(data), [188, 188, 188], atol=1)
+    np.testing.assert_allclose(data.pixels[0, 1], 1.0, atol=1 / 255)
+
+
+@pytest.mark.parametrize("suffix", [".png", ".tif"])
+def test_16_bit_color_is_reported_as_reduced(tmp_path: Path, suffix: str) -> None:
+    pixels = np.full((4, 4, 3), 0x8000, dtype=np.uint16)
+    path = tmp_path / f"photo{suffix}"
+    path.write_bytes(cv2.imencode(suffix, pixels)[1].tobytes())
+
+    data = load(path)
+
+    np.testing.assert_allclose(data.pixels, 0.5, atol=1 / 255)
+    assert data.losses == (LoadLoss.HIGH_BIT_DEPTH,)
+
+
+def test_photos_loaded_in_full_report_no_loss(tmp_path: Path) -> None:
+    Image.fromarray(_gray_gradient_uint16()).save(tmp_path / "gray.png")
+
+    assert load(tmp_path / "gray.png").losses == ()
+    assert load(SAMPLE_JPEG).losses == ()
+
+
+_SUBFILE_TYPE_TAG = 254
+
+
+def _save_two_page_tiff(path: Path, second_page_type: int) -> None:
+    first, second = (Image.new("RGB", (4, 4), color) for color in ("red", "blue"))
+    second.encoderinfo = {"tiffinfo": {_SUBFILE_TYPE_TAG: second_page_type}}
+    first.save(path, save_all=True, append_images=[second])
+
+
+def test_extra_tiff_pages_are_reported(tmp_path: Path) -> None:
+    path = tmp_path / "scan.tif"
+    _save_two_page_tiff(path, second_page_type=0)
+
+    data = load(path)
+
+    assert _first_pixel_uint8(data) == [255, 0, 0]
+    assert data.losses == (LoadLoss.OTHER_PAGES,)
+
+
+def test_embedded_tiff_thumbnail_is_not_a_page(tmp_path: Path) -> None:
+    path = tmp_path / "photo.tif"
+    _save_two_page_tiff(path, second_page_type=1)
+    with Image.open(path) as saved:
+        saved.seek(1)
+        assert saved.tag_v2[_SUBFILE_TYPE_TAG] == 1
+
+    assert load(path).losses == ()
+
+
+@pytest.mark.filterwarnings("ignore:Corrupt EXIF data")
+def test_damaged_second_page_does_not_stop_the_first_from_opening(tmp_path: Path) -> None:
+    path = tmp_path / "scan.tif"
+    Image.new("RGB", (4, 4), "red").save(path)
+    content = bytearray(path.read_bytes())
+    (directory,) = struct.unpack_from("<I", content, 4)
+    (entry_count,) = struct.unpack_from("<H", content, directory)
+    struct.pack_into("<I", content, directory + 2 + 12 * entry_count, len(content) - 1)
+    path.write_bytes(content)
+
+    assert _first_pixel_uint8(load(path)) == [255, 0, 0]

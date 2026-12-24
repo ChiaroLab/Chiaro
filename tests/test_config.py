@@ -94,6 +94,26 @@ def test_unknown_key_raises(tmp_path: Path) -> None:
         load_config(cwd=tmp_path, environ={})
 
 
+def test_invalid_value_names_the_file_and_setting(tmp_path: Path) -> None:
+    path = tmp_path / "photoai.toml"
+    path.write_text("[pipeline]\npreview_long_edge = 0\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_config(cwd=tmp_path, environ={})
+
+    message = str(error.value)
+    assert str(path) in message
+    assert "pipeline.preview_long_edge" in message
+    assert "errors.pydantic.dev" not in message
+
+
+def test_file_that_is_not_utf8_raises(tmp_path: Path) -> None:
+    (tmp_path / "photoai.toml").write_text("[pipeline]\n", encoding="utf-16")
+
+    with pytest.raises(ConfigError, match="Invalid TOML"):
+        load_config(cwd=tmp_path, environ={})
+
+
 def test_get_config_defaults_before_load() -> None:
     assert get_config() == AppConfig()
 

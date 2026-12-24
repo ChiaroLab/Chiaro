@@ -1,5 +1,11 @@
 """Recipe renderer with cached downscaled preview and per-step results."""
 
+import os
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from itertools import groupby
+from typing import Final
+
 import cv2
 import numpy as np
 import numpy.typing as npt
@@ -13,6 +19,11 @@ from photoai.log import get_logger
 PREVIEW_LONG_EDGE = DEFAULT_PREVIEW_LONG_EDGE
 
 logger = get_logger(__name__)
+
+# Small enough for a strip and its temporary arrays to stay in the CPU cache.
+_STRIP_PIXELS: Final = 65_536
+# Leaves cores free, so the window stays responsive during an export.
+_MAX_STRIP_THREADS: Final = 4
 
 Fingerprint = tuple[str, bool, tuple[tuple[str, float], ...]]
 
@@ -56,6 +67,32 @@ def _apply_step(
         for name, value in step.params.items()
     }
     return registered.func(img, **params)
+
+
+def _changes_pixels(step: Step) -> bool:
+    """Return False for steps that are off or, being at their defaults, do nothing."""
+    defaults = {param.name: param.default for param in get(step.op).params}
+    return step.enabled and step.params != defaults
+
+
+def _apply_in_strips(
+    img: npt.NDArray[np.float32], steps: Sequence[Step]
+) -> npt.NDArray[np.float32]:
+    """Apply per-pixel ``steps`` to one strip of rows at a time, several strips in parallel."""
+    height, width = img.shape[:2]
+    rows = max(1, _STRIP_PIXELS // width)
+    out = np.empty_like(img)
+
+    def render_strip(top: int) -> None:
+        strip = img[top : top + rows]
+        for step in steps:
+            strip = _apply_step(strip, step)
+        out[top : top + rows] = strip
+
+    with ThreadPoolExecutor(min(_MAX_STRIP_THREADS, os.cpu_count() or 1)) as pool:
+        # Reading the results raises any error from the threads.
+        list(pool.map(render_strip, range(0, height, rows)))
+    return out
 
 
 def _clipped_copy(img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
@@ -112,9 +149,16 @@ class Renderer:
         recipe: Recipe,
     ) -> npt.NDArray[np.float32]:
         out: npt.NDArray[np.float32] = img
-        for step in recipe.steps:
-            out = _apply_step(out, step)
-        return _clipped_copy(out)
+        active_steps = [step for step in recipe.steps if _changes_pixels(step)]
+        for per_pixel, group in groupby(active_steps, key=lambda step: get(step.op).per_pixel):
+            if per_pixel:
+                out = _apply_in_strips(out, list(group))
+            else:
+                for step in group:
+                    out = _apply_step(out, step)
+        if out is img:
+            return _clipped_copy(img)
+        return np.clip(out, 0.0, 1.0, out=out)
 
     def _bind_preview_source(self, img: npt.NDArray[np.float32]) -> None:
         if self._source is img:
@@ -159,7 +203,8 @@ class Renderer:
 
         for index in range(start, len(recipe.steps)):
             step = recipe.steps[index]
-            current = _apply_step(current, step, self._preview_scale)
+            if _changes_pixels(step):
+                current = _apply_step(current, step, self._preview_scale)
             self._fingerprints.append(fingerprints[index])
             self._results.append(current)
 

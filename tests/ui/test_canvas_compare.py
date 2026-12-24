@@ -220,16 +220,6 @@ def test_zoom_steps_without_a_photo_do_nothing(qtbot: QtBot) -> None:
     assert canvas.transform_scale() == pytest.approx(1.0)
 
 
-def test_clear_images_drops_the_split_overlay(qtbot: QtBot) -> None:
-    canvas, _, _ = _canvas(qtbot)
-    canvas.set_compare_mode(CompareMode.SPLIT)
-
-    canvas.clear_images()
-
-    assert canvas.current_pixmap() is None
-    assert canvas.split_clip_rect().isEmpty()
-
-
 def test_scan_overlay_toggles_and_dims_the_photo(qtbot: QtBot) -> None:
     canvas, _, _ = _canvas(qtbot)
     canvas.zoom_100()
@@ -258,3 +248,18 @@ def test_drop_zone_click_requests_open(qtbot: QtBot) -> None:
 
     assert zone.card.width() <= 640
     assert not zone.grab().isNull()
+
+
+def test_split_follows_the_divider_on_a_reduced_preview(qtbot: QtBot) -> None:
+    canvas, before, after = _canvas(qtbot)
+    canvas.set_images(before, after, photo_scale=4.0)
+    canvas.set_compare_mode(CompareMode.SPLIT)
+
+    canvas._set_split_from_x(canvas.viewport().width() / 4)
+
+    assert canvas.split_position() == pytest.approx(0.2, abs=0.03)
+    image = canvas.viewport().grab().toImage()
+    y = image.height() // 3
+    divider = image.width() // 4
+    assert image.pixelColor(divider - 12, y) == QColor(*_RED)
+    assert image.pixelColor(divider + 12, y) == QColor(*_GREEN)

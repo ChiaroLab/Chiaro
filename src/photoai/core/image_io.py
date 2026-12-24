@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import numpy as np
 import numpy.typing as npt
-from PIL import Image, ImageCms, ImageOps
+from PIL import Image, ImageCms, ImageFile, ImageOps, TiffImagePlugin
 
 from photoai.log import get_logger
 
@@ -18,19 +18,24 @@ logger = get_logger(__name__)
 _JPEG_SUFFIXES = {".jpg", ".jpeg"}
 _PNG_SUFFIXES = {".png"}
 _TIFF_SUFFIXES = {".tif", ".tiff"}
-_SUPPORTED_SUFFIXES = _JPEG_SUFFIXES | _PNG_SUFFIXES | _TIFF_SUFFIXES
+SUPPORTED_SUFFIXES = frozenset(_JPEG_SUFFIXES | _PNG_SUFFIXES | _TIFF_SUFFIXES)
 
 _ORIENTATION_TAG = 0x0112
 _EXIF_IFD_TAG = 0x8769
+_TIFF_SUBFILE_TYPE_TAG = 0x00FE
+_TIFF_THUMBNAIL_FLAG = 1
 _MAKER_NOTE_TAG = 0x927C
 # Blocks that can name the place a photo was taken: GPS, XMP, IPTC and Photoshop.
 _LOCATION_TAGS = (0x8825, 0x02BC, 0x83BB, 0x8649)
 _EXIF_ERRORS = (OSError, SyntaxError, TypeError, ValueError, struct.error)
+# Each pixel takes 12 bytes, and an export needs several copies of the photo.
+_MAX_PIXELS = 160_000_000
+_OPAQUE = 255
 _UINT8_MAX = 255.0
 _UINT16_MAX = 65535.0
 _GRAY_16_BIT_MODE_PREFIX = "I;16"  # Pillow adds a byte-order suffix, as in "I;16B"
 _GRAY_32_BIT_MODES = {"I", "F"}
-_GRAY_8_BIT_MODES = {"1", "L", "LA"}
+_GRAY_8_BIT_MODES = {"1", "L", "LA", "La"}
 _SRGB_PROFILE = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
 
 
@@ -42,18 +47,29 @@ class MetadataPolicy(Enum):
     NONE = "none"
 
 
+class LoadLoss(Enum):
+    """What a photo lost when it was opened."""
+
+    TRANSPARENCY = "transparency"
+    HIGH_BIT_DEPTH = "high_bit_depth"
+    OTHER_PAGES = "other_pages"
+
+
 @dataclass(frozen=True)
 class ImageData:
     """Decoded image plus metadata retained for export."""
 
     pixels: npt.NDArray[np.float32]  # (H, W, 3), sRGB, [0, 1]
     exif: bytes | None = None
+    losses: tuple[LoadLoss, ...] = ()
 
 
 def load(path: Path) -> ImageData:
     """Load JPEG/PNG/TIFF to float32 sRGB, honoring EXIF orientation and the color profile."""
     path = Path(path)
     with Image.open(path) as img:
+        _check_size(img)
+        has_16_bit_color = _has_16_bit_color(img)
         icc_profile = img.info.get("icc_profile")
         oriented = ImageOps.exif_transpose(img)
         # exif_transpose may return None in older Pillow; treat as no-op.
@@ -62,9 +78,71 @@ def load(path: Path) -> ImageData:
 
         exif_bytes = _exif_bytes_with_normal_orientation(oriented)
 
-        pixels = _to_rgb_float32(_to_srgb(oriented, icc_profile) if icc_profile else oriented)
+        opaque = _blend_onto_white(oriented)
+        pixels = _to_rgb_float32(_to_srgb(opaque, icc_profile) if icc_profile else opaque)
 
-    return ImageData(pixels=pixels, exif=exif_bytes)
+    losses: list[LoadLoss] = []
+    if opaque is not oriented:
+        losses.append(LoadLoss.TRANSPARENCY)
+    if has_16_bit_color:
+        losses.append(LoadLoss.HIGH_BIT_DEPTH)
+    if _has_other_pages(path):
+        losses.append(LoadLoss.OTHER_PAGES)
+    return ImageData(pixels=pixels, exif=exif_bytes, losses=tuple(losses))
+
+
+def _check_size(img: Image.Image) -> None:
+    if img.width * img.height > _MAX_PIXELS:
+        msg = (
+            f"This photo is too large: {img.width} × {img.height} pixels. "
+            f"The limit is {_MAX_PIXELS // 1_000_000} megapixels."
+        )
+        raise ValueError(msg)
+
+
+def _is_high_bit_depth_gray(img: Image.Image) -> bool:
+    return img.mode in _GRAY_32_BIT_MODES or img.mode.startswith(_GRAY_16_BIT_MODE_PREFIX)
+
+
+def _has_16_bit_color(img: ImageFile.ImageFile) -> bool:
+    """Return whether Pillow will reduce ``img`` to 8 bits; call before it is decoded."""
+    if _is_high_bit_depth_gray(img):
+        return False  # these modes keep their full depth
+    # Only the decoder arguments name the file's own depth, as in "RGB;16B".
+    decoder_args = [tile.args for tile in img.tile]
+    raw_modes = [args[0] if isinstance(args, tuple) else args for args in decoder_args]
+    return any(";16" in str(raw_mode) for raw_mode in raw_modes)
+
+
+def _has_other_pages(path: Path) -> bool:
+    """Return whether a TIFF holds more pages than the first, not counting thumbnails."""
+    # A separate handle, because moving between pages changes the image it is read from.
+    with Image.open(path) as img:
+        if not isinstance(img, TiffImagePlugin.TiffImageFile):
+            return False
+        try:
+            for page in range(1, img.n_frames):
+                img.seek(page)
+                if not img.tag_v2.get(_TIFF_SUBFILE_TYPE_TAG, 0) & _TIFF_THUMBNAIL_FLAG:
+                    return True
+        except (EOFError, *_EXIF_ERRORS):
+            logger.warning("Ignoring unreadable extra TIFF pages", exc_info=True)
+    return False
+
+
+def _blend_onto_white(img: Image.Image) -> Image.Image:
+    """Return ``img`` without transparency, or ``img`` itself when it is fully opaque."""
+    if not img.has_transparency_data or _is_high_bit_depth_gray(img):
+        return img
+    # Staying in grayscale keeps a grayscale color profile usable.
+    opaque_mode, alpha_mode = ("L", "LA") if img.mode in _GRAY_8_BIT_MODES else ("RGB", "RGBA")
+    with_alpha = img.convert(alpha_mode)
+    alpha = with_alpha.getchannel("A")
+    if alpha.getextrema() == (_OPAQUE, _OPAQUE):
+        return img
+    blended = Image.new(opaque_mode, img.size, "white")
+    blended.paste(with_alpha.convert(opaque_mode), mask=alpha)
+    return blended
 
 
 def _to_srgb(img: Image.Image, icc_profile: bytes) -> Image.Image:
@@ -92,10 +170,7 @@ def _to_srgb(img: Image.Image, icc_profile: bytes) -> Image.Image:
 
 def _in_color_space(img: Image.Image, color_space: str) -> Image.Image | None:
     """Return ``img`` in the mode a profile of ``color_space`` describes, or None if unsuited."""
-    has_high_bit_depth = img.mode in _GRAY_32_BIT_MODES or img.mode.startswith(
-        _GRAY_16_BIT_MODE_PREFIX
-    )
-    if has_high_bit_depth:
+    if _is_high_bit_depth_gray(img):
         return None  # Pillow would clip these modes to 8 bits
     if color_space == "RGB" and img.mode != "CMYK":
         return img.convert("RGB")
@@ -116,15 +191,17 @@ def _to_rgb_float32(img: Image.Image) -> npt.NDArray[np.float32]:
         # convert("RGB") would clip 16-bit values at 255 instead of scaling them.
         gray = np.asarray(img).astype(np.float32) / _UINT16_MAX
         return np.repeat(gray[..., np.newaxis], 3, axis=2)
-    arr = np.asarray(img.convert("RGB"), dtype=np.float32) / _UINT8_MAX
-    return np.clip(arr, 0.0, 1.0).astype(np.float32, copy=False)
+    pixels = np.asarray(img.convert("RGB")).astype(np.float32)
+    pixels /= _UINT8_MAX
+    return pixels
 
 
 def to_uint8(pixels: npt.NDArray[np.floating]) -> npt.NDArray[np.uint8]:
     """Convert float RGB in [0, 1] to a C-contiguous uint8 array."""
-    return np.ascontiguousarray(
-        np.clip(np.asarray(pixels) * _UINT8_MAX, 0, _UINT8_MAX).astype(np.uint8)
-    )
+    scaled = np.asarray(pixels) * _UINT8_MAX
+    np.clip(scaled, 0, _UINT8_MAX, out=scaled)
+    np.rint(scaled, out=scaled)
+    return np.ascontiguousarray(scaled.astype(np.uint8))
 
 
 def save(
@@ -140,8 +217,8 @@ def save(
     """
     path = Path(path)
     suffix = path.suffix.lower()
-    if suffix not in _SUPPORTED_SUFFIXES:
-        supported = ", ".join(sorted(_SUPPORTED_SUFFIXES))
+    if suffix not in SUPPORTED_SUFFIXES:
+        supported = ", ".join(sorted(SUPPORTED_SUFFIXES))
         msg = f"Unsupported image format '{suffix}'. Supported: {supported}"
         raise ValueError(msg)
 

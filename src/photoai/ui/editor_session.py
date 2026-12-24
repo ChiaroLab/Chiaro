@@ -14,9 +14,11 @@ from photoai.core.pipeline import Renderer
 from photoai.core.recipe import Recipe, Step
 from photoai.core.registry import get, validate_recipe
 from photoai.log import get_logger
-from photoai.ui.workers import RenderPreviewJob
+from photoai.ui.workers import RenderFullJob, RenderPreviewJob
 
 _DEBOUNCE_MS = 50
+# Long enough that a pause within a slider drag rarely starts a full-size render.
+_FULL_DELAY_MS = 300
 logger = get_logger(__name__)
 
 
@@ -34,6 +36,7 @@ class EditorSession(QObject):
     """Owns the current recipe and schedules debounced preview renders."""
 
     preview_ready = Signal(object, object)  # before QPixmap, after QPixmap
+    full_ready = Signal(object, object)  # before QPixmap, after QPixmap, at full size
     recipe_changed = Signal(object)  # Recipe
     history_changed = Signal(bool, bool)  # can_undo, can_redo
     error = Signal(str)
@@ -58,6 +61,17 @@ class EditorSession(QObject):
         self._debounce.setInterval(_DEBOUNCE_MS)
         self._debounce.timeout.connect(self._render_preview)
 
+        self._full_wanted = False
+        self._full_version = 0  # changes whenever a running full-size render becomes outdated
+        self._full_running = False
+        self._full_pending = False
+        self._full_before: QPixmap | None = None
+        self._full_inflight: set[RenderFullJob] = set()
+        self._full_delay = QTimer(self)
+        self._full_delay.setSingleShot(True)
+        self._full_delay.setInterval(_FULL_DELAY_MS)
+        self._full_delay.timeout.connect(self._render_full)
+
     @property
     def recipe(self) -> Recipe:
         """Current recipe (seeded with one step per builtin op)."""
@@ -74,6 +88,8 @@ class EditorSession(QObject):
     def set_source(self, image: ImageData | None) -> None:
         """Bind the source image; schedule a preview when non-None."""
         self._source = image
+        self._invalidate_full()
+        self._full_before = None
         self._generation += 1
         self._clear_next = True
         if image is None:
@@ -85,7 +101,16 @@ class EditorSession(QObject):
             image.pixels.dtype,
             self._generation,
         )
-        self._debounce.start()
+        self._schedule_preview()
+
+    def set_full_detail(self, wanted: bool) -> None:
+        """Start or stop following each preview with full-size images (``full_ready``)."""
+        self._full_wanted = wanted
+        if wanted:
+            self._full_delay.start()
+            return
+        self._invalidate_full()
+        self._full_before = None
 
     def set_param(self, op: str, name: str, value: float) -> None:
         """Update one param on the matching step and debounce preview."""
@@ -114,7 +139,7 @@ class EditorSession(QObject):
         self._recipe = validate_recipe(Recipe(steps=steps))
         logger.debug("Param %s.%s=%s", op, name, clamped)
         self.recipe_changed.emit(self._recipe)
-        self._debounce.start()
+        self._schedule_preview()
         if self._open_groups == 0:
             self._commit_to_history()
 
@@ -152,7 +177,7 @@ class EditorSession(QObject):
         """Replace the whole recipe (e.g. from a saved sidecar); undo starts over."""
         self._recipe = validate_recipe(recipe)
         self.recipe_changed.emit(self._recipe)
-        self._debounce.start()
+        self._schedule_preview()
         self.reset_history()
 
     def reset_recipe(self) -> None:
@@ -164,16 +189,6 @@ class EditorSession(QObject):
         self._history.reset(self._recipe)
         self._emit_history_changed()
 
-    def reset_param(self, op: str, name: str) -> None:
-        """Reset one param to its registry default."""
-        registered = get(op)
-        for param in registered.params:
-            if param.name == name:
-                self.set_param(op, name, param.default)
-                return
-        msg = f"Unknown param '{name}' for op '{op}'"
-        raise KeyError(msg)
-
     def _commit_to_history(self) -> None:
         self._history.commit(self._recipe)
         self._emit_history_changed()
@@ -183,11 +198,19 @@ class EditorSession(QObject):
             return
         self._recipe = recipe
         self.recipe_changed.emit(self._recipe)
-        self._debounce.start()
+        self._schedule_preview()
         self._emit_history_changed()
 
     def _emit_history_changed(self) -> None:
         self.history_changed.emit(self._history.can_undo, self._history.can_redo)
+
+    def _schedule_preview(self) -> None:
+        self._invalidate_full()
+        self._debounce.start()
+
+    def _invalidate_full(self) -> None:
+        self._full_version += 1
+        self._full_delay.stop()
 
     def _render_preview(self) -> None:
         if self._source is None:
@@ -253,6 +276,9 @@ class EditorSession(QObject):
             )
             # Qt allows pixmaps only on the main thread, so the worker sends images.
             self.preview_ready.emit(QPixmap.fromImage(before), QPixmap.fromImage(after))
+            if self._full_wanted:
+                # A preview replaces the full-size images, so they always come after it.
+                self._full_delay.start()
 
         if pending:
             self._render_preview()
@@ -268,3 +294,50 @@ class EditorSession(QObject):
         self.error.emit(message)
         if pending:
             self._render_preview()
+
+    def _render_full(self) -> None:
+        if self._source is None or not self._full_wanted:
+            return
+        if self._full_running:
+            self._full_pending = True
+            return
+        self._full_running = True
+        job = RenderFullJob(
+            self._source,
+            self._recipe,
+            version=self._full_version,
+            include_before=self._full_before is None,
+        )
+        self._full_inflight.add(job)
+        job.signals.finished.connect(
+            lambda version, before, after, j=job: self._on_full_finished(before, after, j)
+        )
+        job.signals.error.connect(lambda message, j=job: self._on_full_error(message, j))
+        self._pool.start(job)
+
+    def _on_full_finished(self, before: object, after: object, job: RenderFullJob) -> None:
+        if not shiboken6.isValid(self):
+            return  # the window closed while this photo was rendering
+        if self._finish_full(job) and isinstance(after, QImage):
+            if isinstance(before, QImage):
+                self._full_before = QPixmap.fromImage(before)
+            self.full_ready.emit(self._full_before, QPixmap.fromImage(after))
+
+    def _on_full_error(self, message: str, job: RenderFullJob) -> None:
+        if not shiboken6.isValid(self):
+            return  # the window closed while this photo was rendering
+        if self._finish_full(job):
+            logger.error("Full-size render failed: %s", message)
+            self.error.emit(message)
+
+    def _finish_full(self, job: RenderFullJob) -> bool:
+        """Finish ``job``; return whether its result is up to date, else start any newer one."""
+        self._full_inflight.discard(job)
+        self._full_running = False
+        pending = self._full_pending
+        self._full_pending = False
+        if job.version == self._full_version:
+            return True
+        if pending:
+            self._render_full()
+        return False

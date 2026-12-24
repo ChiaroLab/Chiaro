@@ -24,7 +24,7 @@ def saturation(
 
 
 def register() -> None:
-    register_op("saturation", params=_PARAMS)(saturation)
+    register_op("saturation", params=_PARAMS, per_pixel=True)(saturation)
 
 
 register()

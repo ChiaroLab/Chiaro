@@ -1,13 +1,18 @@
 """EditorSession preview scheduling (job lifetime)."""
 
 from pathlib import Path
+from threading import Event
 
+import numpy as np
+import pytest
 import shiboken6
 from PySide6.QtCore import Qt, QThread, QThreadPool
 from PySide6.QtGui import QPixmap
 from pytestqt.qtbot import QtBot
 
-from photoai.core.image_io import load
+from photoai.core.image_io import ImageData, load
+from photoai.core.pipeline import Renderer
+from photoai.ui import workers
 from photoai.ui.editor_session import EditorSession
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "images" / "01_good.jpg"
@@ -160,6 +165,118 @@ def test_preview_finishing_after_the_session_is_deleted_is_ignored(qtbot: QtBot)
     session = EditorSession()
     session.set_source(load(_FIXTURE))
     qtbot.waitUntil(lambda: session._render_running, timeout=5000)
+
+    with qtbot.captureExceptions() as exceptions:
+        shiboken6.delete(session)
+        QThreadPool.globalInstance().waitForDone()
+        qtbot.wait(50)  # deliver the finished signal
+
+    assert exceptions == []
+
+
+def _large_photo() -> ImageData:
+    return ImageData(pixels=np.full((900, 1800, 3), 0.25, dtype=np.float32))
+
+
+def _session_with_preview(qtbot: QtBot) -> EditorSession:
+    session = EditorSession()
+    with qtbot.waitSignal(session.preview_ready, timeout=10_000):
+        session.set_source(_large_photo())
+    return session
+
+
+def _red(pixmap: QPixmap) -> int:
+    return pixmap.toImage().pixelColor(5, 5).red()
+
+
+def test_full_detail_renders_the_whole_photo(qtbot: QtBot) -> None:
+    session = _session_with_preview(qtbot)
+
+    with qtbot.waitSignal(session.full_ready, timeout=10_000) as blocker:
+        session.set_full_detail(True)
+
+    before, after = blocker.args
+    assert before.size().toTuple() == after.size().toTuple() == (1800, 900)
+
+
+def test_full_detail_follows_edits(qtbot: QtBot) -> None:
+    session = _session_with_preview(qtbot)
+    with qtbot.waitSignal(session.full_ready, timeout=10_000):
+        session.set_full_detail(True)
+
+    with qtbot.waitSignal(session.full_ready, timeout=10_000) as blocker:
+        session.set_param("exposure", "ev", 1.0)
+
+    before, after = blocker.args
+    assert _red(before) == 64
+    assert _red(after) > 80
+
+
+def test_no_full_render_unless_wanted(qtbot: QtBot) -> None:
+    session = _session_with_preview(qtbot)
+    session.set_full_detail(True)
+    session.set_full_detail(False)
+
+    with qtbot.assertNotEmitted(session.full_ready, wait=600):
+        session.set_param("exposure", "ev", 1.0)
+
+
+@pytest.mark.parametrize("change", ["edit", "zoom out and in"])
+def test_outdated_full_render_is_replaced(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    session = _session_with_preview(qtbot)
+    started, proceed = Event(), Event()
+    full_renders: list[float] = []
+
+    class HeldRenderer(Renderer):
+        def render(self, img, recipe, *, preview=True):
+            full_renders.append(recipe.steps[0].params["ev"])
+            started.set()
+            proceed.wait(5)
+            return super().render(img, recipe, preview=preview)
+
+    monkeypatch.setattr(workers, "Renderer", HeldRenderer)
+    results: list[tuple[QPixmap, QPixmap]] = []
+    session.full_ready.connect(lambda before, after: results.append((before, after)))
+    session.set_full_detail(True)
+    qtbot.waitUntil(started.is_set, timeout=5000)
+
+    if change == "edit":
+        session.set_param("exposure", "ev", 1.0)
+    else:
+        session.set_full_detail(False)
+        session.set_full_detail(True)
+    qtbot.wait(500)  # let the next full render become due while the first is running
+    proceed.set()
+    qtbot.waitUntil(lambda: len(results) > 0, timeout=10_000)
+    qtbot.wait(100)
+
+    assert len(full_renders) == 2
+    assert len(results) == 1
+    assert not results[0][0].isNull()
+    assert (_red(results[0][1]) > 80) == (change == "edit")
+
+
+def test_failed_full_render_is_reported(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = _session_with_preview(qtbot)
+
+    class FailingRenderer(Renderer):
+        def render(self, img, recipe, *, preview=True):
+            raise MemoryError("no memory left")
+
+    monkeypatch.setattr(workers, "Renderer", FailingRenderer)
+
+    with qtbot.waitSignal(session.error, timeout=5000) as blocker:
+        session.set_full_detail(True)
+
+    assert blocker.args == ["no memory left"]
+
+
+def test_full_render_finishing_after_the_session_is_deleted_is_ignored(qtbot: QtBot) -> None:
+    session = _session_with_preview(qtbot)
+    session.set_full_detail(True)
+    qtbot.waitUntil(lambda: session._full_running, timeout=5000)
 
     with qtbot.captureExceptions() as exceptions:
         shiboken6.delete(session)

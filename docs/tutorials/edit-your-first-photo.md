@@ -19,8 +19,8 @@ You need a Windows computer with [Git](https://git-scm.com/) and
 Open PowerShell and run:
 
 ```powershell
-git clone https://github.com/TommasoFerrario18/AI-Photo-Editor.git
-cd AI-Photo-Editor
+git clone https://github.com/TommasoFerrario18/Chiaro.git
+cd Chiaro
 uv sync
 ```
 

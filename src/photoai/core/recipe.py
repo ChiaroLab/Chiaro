@@ -44,12 +44,3 @@ class Recipe(BaseModel):
     """Ordered list of steps rendered by the pipeline."""
 
     steps: list[Step] = Field(default_factory=list)
-
-    def to_json(self) -> str:
-        """Serialize to a JSON string."""
-        return self.model_dump_json()
-
-    @classmethod
-    def from_json(cls, data: str) -> Self:
-        """Deserialize from a JSON string."""
-        return cls.model_validate_json(data)

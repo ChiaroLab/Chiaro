@@ -25,7 +25,7 @@ def shadows(
 
 
 def register() -> None:
-    register_op("shadows", params=_PARAMS)(shadows)
+    register_op("shadows", params=_PARAMS, per_pixel=True)(shadows)
 
 
 register()

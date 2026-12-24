@@ -1,5 +1,7 @@
 """Tests for core.pipeline Renderer: ordering, preview, and step caching."""
 
+import tracemalloc
+from collections.abc import Iterator
 from pathlib import Path
 
 import cv2
@@ -346,3 +348,80 @@ def test_sharpening_halos_do_not_grow_with_values_above_white() -> None:
     out = sharpen(edge, amount=100, radius=1.0)
 
     np.testing.assert_array_equal(out, sharpen(np.minimum(edge, 1.0), amount=100, radius=1.0))
+
+
+_ACTIVE_STEPS = [
+    Step(op="exposure", params={"ev": 0.5}),
+    Step(op="contrast", params={"amount": 20}),
+    Step(op="highlights", params={"amount": -40}),
+    Step(op="shadows", params={"amount": 30}),
+    Step(op="white_balance", params={"temperature": 20, "tint": 5}),
+    Step(op="saturation", params={"amount": 15}),
+    Step(op="vibrance", params={"amount": 20}),
+    Step(op="sharpen", params={"amount": 60, "radius": 1.0}),
+    Step(op="rotate", params={"angle": 2.0}),
+    Step(op="crop", params={"left": 0.1, "right": 0.9}),
+]
+
+
+@pytest.fixture
+def temporary_registry() -> Iterator[None]:
+    clear_registry()
+    yield
+    clear_registry()
+    ensure_ops_registered()
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_steps_at_their_defaults_are_not_run(temporary_registry: None, preview: bool) -> None:
+    calls: list[float] = []
+    amount = Param(name="amount", min=0, max=100, default=0, label="Amount")
+
+    @register_op("count", params=[amount])
+    def count(img: npt.NDArray[np.float32], *, amount: float) -> npt.NDArray[np.float32]:
+        calls.append(amount)
+        return img.copy()
+
+    img = np.full((8, 8, 3), 0.5, dtype=np.float32)
+    recipe = Recipe(steps=[Step(op="count"), Step(op="count", params={"amount": 1})])
+
+    Renderer().render(img, recipe, preview=preview)
+
+    assert calls == [1]
+
+
+def test_full_render_matches_applying_each_step_to_the_whole_photo(
+    textured_img: npt.NDArray[np.float32],
+) -> None:
+    recipe = Recipe(steps=_ACTIVE_STEPS)
+    img = textured_img[:603, :805]  # several strips, the last one shorter
+
+    out = Renderer().render(img, recipe, preview=False)
+
+    np.testing.assert_allclose(out, _manual_apply(img, recipe), atol=1e-6)
+
+
+def test_full_render_needs_little_memory_beyond_its_result(
+    textured_img: npt.NDArray[np.float32],
+) -> None:
+    tracemalloc.start()
+    Renderer().render(textured_img, Recipe(steps=_ACTIVE_STEPS[:7]), preview=False)
+    peak_bytes = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+
+    assert peak_bytes < 1.5 * textured_img.nbytes
+
+
+def test_full_render_reports_a_failing_step(temporary_registry: None) -> None:
+    amount = Param(name="amount", min=0, max=100, default=0, label="Amount")
+
+    @register_op("broken", params=[amount], per_pixel=True)
+    def broken(img: npt.NDArray[np.float32], *, amount: float) -> npt.NDArray[np.float32]:
+        msg = "broken step"
+        raise RuntimeError(msg)
+
+    img = np.zeros((8, 8, 3), dtype=np.float32)
+    recipe = Recipe(steps=[Step(op="broken", params={"amount": 1})])
+
+    with pytest.raises(RuntimeError, match="broken step"):
+        Renderer().render(img, recipe, preview=False)

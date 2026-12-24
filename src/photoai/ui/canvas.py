@@ -60,7 +60,8 @@ class CompareMode(Enum):
 class Canvas(QGraphicsView):
     """Display before/after preview pixmaps with fit, 100%, and zoom-to-cursor."""
 
-    zoom_changed = Signal(float)  # view scale, 1.0 = 100%
+    zoom_changed = Signal(float)  # screen pixels per photo pixel, 1.0 = 100%
+    full_detail_wanted = Signal(bool)  # whether the zoom shows more than the preview holds
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -80,10 +81,14 @@ class Canvas(QGraphicsView):
 
         self._before: QPixmap | None = None
         self._after: QPixmap | None = None
+        self._photo_scale = 1.0  # photo pixels per preview pixel
+        self._full_before: QPixmap | None = None
+        self._full_after: QPixmap | None = None
+        self._wants_full_detail = False
         self._showing_before = False
         self._fitted = False
         self._space_held = False
-        self._last_size: tuple[int, int] | None = None
+        self._last_size: tuple[float, float] | None = None
         self._compare = CompareMode.AFTER
         self._split = 0.5
         self._dragging_split = False
@@ -109,28 +114,29 @@ class Canvas(QGraphicsView):
         self.setAcceptDrops(False)
         self.viewport().setAcceptDrops(False)
 
-    def set_images(self, before: QPixmap, after: QPixmap) -> None:
-        """Store before/after pixmaps and show the active one."""
+    def set_images(self, before: QPixmap, after: QPixmap, *, photo_scale: float = 1.0) -> None:
+        """Store before/after previews and show the active one.
+
+        ``photo_scale`` is the size of the photo relative to the previews.
+        """
         prev_size = self._last_size
         self._before = before
         self._after = after
-        new_size = (after.width(), after.height())
+        self._drop_full_images()
+        self._photo_scale = photo_scale
+        new_size = (after.width() * photo_scale, after.height() * photo_scale)
         self._last_size = new_size
         self._apply_active_pixmap()
         if prev_size != new_size:
             self.fit_to_window()
 
-    def clear_images(self) -> None:
-        """Remove displayed images and reset navigation state."""
-        self._before = None
-        self._after = None
-        self._showing_before = False
-        self._fitted = False
-        self._last_size = None
-        self._item.setPixmap(QPixmap())
-        self._update_split_overlay()
-        self.resetTransform()
-        self.scene().setSceneRect(0, 0, 0, 0)
+    def set_full_images(self, before: QPixmap, after: QPixmap) -> None:
+        """Show full-size versions of the current previews until the zoom needs them no more."""
+        if not self._wants_full_detail:
+            return
+        self._full_before = before
+        self._full_after = after
+        self._apply_active_pixmap()
 
     def fit_to_window(self) -> None:
         """Scale the image to fit the viewport while keeping aspect ratio."""
@@ -140,9 +146,9 @@ class Canvas(QGraphicsView):
         self._apply_fit()
 
     def zoom_100(self) -> None:
-        """Show the image at 1:1 (image pixel = device pixel)."""
+        """Show the photo at 1:1 (photo pixel = screen pixel)."""
         self._fitted = False
-        self.resetTransform()
+        self._reset_scale(1.0)
         self._notify_zoom()
 
     def zoom_in(self) -> None:
@@ -177,8 +183,8 @@ class Canvas(QGraphicsView):
         return pixmap
 
     def transform_scale(self) -> float:
-        """Return the current horizontal scale factor of the view transform."""
-        return float(self.transform().m11())
+        """Return the zoom in screen pixels per photo pixel; 1.0 is 100%."""
+        return float(self.transform().m11()) * self.devicePixelRatioF()
 
     def compare_mode(self) -> CompareMode:
         """Return the active compare mode."""
@@ -220,21 +226,31 @@ class Canvas(QGraphicsView):
             self._scan_timer.stop()
         self.viewport().update()
 
+    def _drop_full_images(self) -> None:
+        self._full_before = None
+        self._full_after = None
+
+    def _shown_images(self) -> tuple[QPixmap | None, QPixmap | None, float]:
+        """Return the best before and after images, and their scale in the scene."""
+        if self._full_after is not None:
+            return self._full_before, self._full_after, 1.0
+        return self._before, self._after, self._photo_scale
+
     def _apply_active_pixmap(self) -> None:
-        if self._showing_before or self._compare is CompareMode.BEFORE:
-            pixmap = self._before
-        else:
-            pixmap = self._after
+        before, after, scale = self._shown_images()
+        show_before = self._showing_before or self._compare is CompareMode.BEFORE
+        pixmap = before if show_before else after
         if pixmap is None or pixmap.isNull():
             self._item.setPixmap(QPixmap())
             self._update_split_overlay()
             return
         self._item.setPixmap(pixmap)
-        self.scene().setSceneRect(self._item.boundingRect())
+        self._item.setScale(scale)
+        self.scene().setSceneRect(self._item.sceneBoundingRect())
         self._update_split_overlay()
 
     def _update_split_overlay(self) -> None:
-        before = self._before
+        before, _, scale = self._shown_images()
         visible = (
             self._compare is CompareMode.SPLIT
             and not self._showing_before
@@ -245,20 +261,26 @@ class Canvas(QGraphicsView):
         self._before_clip.setVisible(visible)
         if visible and before is not None:
             self._before_item.setPixmap(before)
-            self._before_clip.setRect(0, 0, before.width() * self._split, before.height())
+            self._before_item.setScale(scale)
+            width, height = (side * scale for side in before.size().toTuple())
+            self._before_clip.setRect(0, 0, width * self._split, height)
         self.viewport().update()
 
     def _fit_scale(self) -> float:
-        pixmap = self._item.pixmap()
+        photo = self._item.sceneBoundingRect()
         viewport = self.viewport().size()
         available_width = max(1, viewport.width() - 2 * _FIT_MARGIN)
         available_height = max(1, viewport.height() - 2 * _FIT_MARGIN)
-        return min(available_width / pixmap.width(), available_height / pixmap.height())
+        logical_scale = min(available_width / photo.width(), available_height / photo.height())
+        return logical_scale * self.devicePixelRatioF()
+
+    def _reset_scale(self, target: float) -> None:
+        logical_scale = target / self.devicePixelRatioF()
+        self.resetTransform()
+        self.scale(logical_scale, logical_scale)
 
     def _apply_fit(self) -> None:
-        scale = self._fit_scale()
-        self.resetTransform()
-        self.scale(scale, scale)
+        self._reset_scale(self._fit_scale())
         self.centerOn(self._item)
         self._notify_zoom()
 
@@ -271,7 +293,23 @@ class Canvas(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._notify_zoom()
 
+    def _update_full_detail(self) -> None:
+        """Announce when the zoom starts or stops needing more pixels than the preview has."""
+        reduced = self._photo_scale > 1.0 + _SCALE_TOLERANCE
+        magnified = self.transform_scale() * self._photo_scale > 1.0 + _SCALE_TOLERANCE
+        # A fitted photo shows the preview even on large screens: rendering everything at
+        # full size after each edit would cost more than the small gain in sharpness.
+        wanted = reduced and magnified and not self._fitted
+        if wanted == self._wants_full_detail:
+            return
+        self._wants_full_detail = wanted
+        if not wanted and self._full_after is not None:
+            self._drop_full_images()
+            self._apply_active_pixmap()
+        self.full_detail_wanted.emit(wanted)
+
     def _notify_zoom(self) -> None:
+        self._update_full_detail()
         self.zoom_changed.emit(self.transform_scale())
         self.viewport().update()
 
@@ -292,7 +330,7 @@ class Canvas(QGraphicsView):
         return divider_x is not None and abs(x - divider_x) <= _SPLIT_GRAB_DISTANCE
 
     def _set_split_from_x(self, x: float) -> None:
-        width = self._item.pixmap().width()
+        width = self._item.sceneBoundingRect().width()
         if width <= 0:
             return
         scene_x = self.mapToScene(QPoint(round(x), 0)).x()

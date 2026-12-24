@@ -31,7 +31,7 @@ def highlights(
 
 
 def register() -> None:
-    register_op("highlights", params=_PARAMS)(highlights)
+    register_op("highlights", params=_PARAMS, per_pixel=True)(highlights)
 
 
 register()

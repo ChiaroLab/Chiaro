@@ -27,7 +27,7 @@ def contrast(
 
 
 def register() -> None:
-    register_op("contrast", params=_PARAMS)(contrast)
+    register_op("contrast", params=_PARAMS, per_pixel=True)(contrast)
 
 
 register()

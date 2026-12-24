@@ -75,17 +75,23 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 - Canvas preview with zoom/pan/before-after (`ui/canvas.py`)
 - Background I/O and preview render via `QThreadPool` (`ui/workers.py`)
 
-**In core, not yet exposed in the UI**
+- Adjust panel with histogram and crop presets (`ui/panels/`, `ui/crop_presets.py`)
+- Undo and redo (`core/history.py`, `ui/editor_session.py`)
+- Saved edits next to the photo (`core/sidecar.py`)
+
+**In core**
 
 - `Recipe` / `Step` / `Param` (`core/recipe.py`)
 - Op registry (`core/registry.py`)
+- `Renderer` for previews and full-size exports (`core/pipeline.py`)
 - Builtin ops: `exposure`, `contrast`, `highlights`, `shadows`, `white_balance`,
   `saturation`, `vibrance`, `sharpen`, `rotate`, `crop`
 
 **Placeholders**
 
 - `ai/` and `analysis/` packages exist but are empty
-- No pipeline renderer, adjustments panel, history, or Analyze UI yet
+- The AI checklist panel (`ui/panels/ai_checklist.py`) is built but hidden, because
+  photo analysis does not exist yet
 
 ## Adding an op
 
@@ -93,7 +99,9 @@ Every op is a pure function `op(img, **params) -> img`, registered in
    and a `register()` that calls `register_op(...)`. See
    [`exposure.py`](../src/photoai/core/ops/exposure.py) as a template.
 2. Clip values below 0, but keep values above 1. Do not mutate the input array (return a copy or a new
-   array). Default params should be a no-op.
+   array). Default params must be a no-op: the renderer skips such steps. If each output
+   pixel depends only on the same input pixel, register the op with `per_pixel=True`, so
+   that full-size renders can run it in strips.
 3. Import and list the op in [`ops/__init__.py`](../src/photoai/core/ops/__init__.py)
    (`_BUILTIN_OPS` and exports). Importing the package registers builtins.
 4. Add a pytest under `tests/core/ops/` using fixtures in `tests/fixtures/images`

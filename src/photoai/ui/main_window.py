@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photoai.core.image_io import ImageData
+from photoai.core.image_io import SUPPORTED_SUFFIXES, ImageData, LoadLoss
 from photoai.core.ops.rotate import rotated_size
 from photoai.core.recipe import Recipe
 from photoai.core.sidecar import load_recipe, save_recipe
@@ -43,8 +43,7 @@ from photoai.ui.top_bar import TopBar
 from photoai.ui.widgets.toast import Toast
 from photoai.ui.workers import LoadImageJob, SaveImageJob
 
-_IMAGE_FILTER = "Images (*.jpg *.jpeg *.png *.tif *.tiff)"
-_SUPPORTED_SUFFIXES: Final = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff"})
+_IMAGE_FILTER: Final = f"Images ({' '.join(f'*{suffix}' for suffix in sorted(SUPPORTED_SUFFIXES))})"
 _FORMAT_NAMES: Final = ("JPEG", "PNG", "TIFF")
 _SAVE_FILTER_BY_SUFFIX: Final = {
     ".jpg": "JPEG (*.jpg *.jpeg)",
@@ -57,6 +56,13 @@ _ROTATE_OP: Final = "rotate"
 _CROP_MATCH_TOLERANCE: Final = 1e-6
 _NO_PHOTO_TEXT: Final = "No photo open"
 _UNTITLED: Final = "Untitled"
+_LOSS_MESSAGES: Final = {
+    LoadLoss.TRANSPARENCY: "Transparent areas are now white",
+    LoadLoss.HIGH_BIT_DEPTH: "16-bit color was reduced to 8-bit",
+    LoadLoss.OTHER_PAGES: "Only the first page was opened",
+}
+# Longer than a confirmation, because these messages are unexpected.
+_NOTICE_DURATION_MS: Final = 6000
 logger = get_logger(__name__)
 
 
@@ -73,6 +79,7 @@ class MainWindow(QMainWindow):
         self._image_path: Path | None = None
         self._saved_recipe: Recipe | None = None
         self._busy = False
+        self._close_when_idle = False
         self._pool = QThreadPool.globalInstance()
         # Retain I/O jobs until signals fire (same lifetime issue as preview jobs).
         self._io_jobs: set[LoadImageJob | SaveImageJob] = set()
@@ -124,7 +131,8 @@ class MainWindow(QMainWindow):
         self._image = data
         self._image_path = path
         self._session.set_source(data)
-        if self._restore_saved_recipe(path):
+        notices = [_LOSS_MESSAGES[loss] for loss in data.losses]
+        if self._restore_saved_recipe(path, notices):
             self._show_crop_preset_of_recipe()
         else:
             # A preset's rectangle depends on the photo's shape, so recompute it.
@@ -137,16 +145,21 @@ class MainWindow(QMainWindow):
         self._save_action.setEnabled(True)
         self._save_edits_action.setEnabled(path is not None)
         self._set_photo_loaded(True)
+        if notices:
+            self._toast.show_message(". ".join(notices), _NOTICE_DURATION_MS)
 
-    def _restore_saved_recipe(self, path: Path | None) -> bool:
-        """Apply the photo's sidecar recipe; return False when a fresh recipe was used."""
+    def _restore_saved_recipe(self, path: Path | None, notices: list[str]) -> bool:
+        """Apply the photo's sidecar recipe; return False when a fresh recipe was used.
+
+        Adds a message to ``notices`` when the sidecar cannot be read.
+        """
         saved = None
         if path is not None:
             try:
                 saved = load_recipe(path)
             except SidecarError as exc:
                 logger.error("Ignoring recipe sidecar: %s", exc)
-                self._toast.show_message("Saved edits could not be read; starting fresh")
+                notices.append("Saved edits could not be read; starting fresh")
         if saved is None:
             self._session.reset_recipe()
             return False
@@ -311,6 +324,7 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         self._session.preview_ready.connect(self._on_preview_ready)
+        self._session.full_ready.connect(self._view.set_full_images)
         self._session.error.connect(self._on_preview_error)
 
         self._session.recipe_changed.connect(self._adjustments_panel.show_recipe)
@@ -327,6 +341,7 @@ class MainWindow(QMainWindow):
         self._top_bar.zoom_in_requested.connect(self._view.zoom_in)
         self._top_bar.zoom_out_requested.connect(self._view.zoom_out)
         self._view.zoom_changed.connect(self._on_zoom_changed)
+        self._view.full_detail_wanted.connect(self._session.set_full_detail)
 
         self._drop_zone.open_requested.connect(self.open_image)
         self._checklist.open_requested.connect(self.open_image)
@@ -427,7 +442,7 @@ class MainWindow(QMainWindow):
         self._view.fit_to_window()
 
     def _start_load(self, path: Path) -> None:
-        logger.info("Starting load path=%s", path)
+        logger.info("Starting load file=%s", path.name)
         self._set_busy(True)
         job = LoadImageJob(path)
         self._io_jobs.add(job)
@@ -437,7 +452,7 @@ class MainWindow(QMainWindow):
 
     def _start_save(self, path: Path, options: ExportOptions) -> None:
         assert self._image is not None
-        logger.info("Starting save path=%s quality=%d", path, options.quality)
+        logger.info("Starting save file=%s quality=%d", path.name, options.quality)
         self._set_busy(True)
         job = SaveImageJob(
             path,
@@ -456,23 +471,31 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
         if isinstance(data, ImageData):
             self.set_image(data, job.path)
+        self._close_if_requested()
 
     def _on_saved(self, path: object, job: SaveImageJob) -> None:
         self._io_jobs.discard(job)
         self._set_busy(False)
         name = path.name if isinstance(path, Path) else str(path)
         self._toast.show_message(f"Exported {name}")
+        self._close_if_requested()
 
     def _on_io_error(self, message: str, job: LoadImageJob | SaveImageJob) -> None:
         self._io_jobs.discard(job)
         self._set_busy(False)
+        # The user may want to try again, so a failure cancels a waiting close.
+        self._close_when_idle = False
         logger.error("I/O error: %s", message)
         QMessageBox.critical(self, "Image I/O Error", message)
 
     def _on_preview_ready(self, before: object, after: object) -> None:
+        if self._image is None:
+            return
         if isinstance(before, QPixmap) and isinstance(after, QPixmap):
             logger.info("Updating canvas from preview size=%sx%s", after.width(), after.height())
-            self._view.set_images(before, after)
+            photo_long_edge = max(self._image.pixels.shape[:2])
+            photo_scale = photo_long_edge / max(before.width(), before.height())
+            self._view.set_images(before, after, photo_scale=photo_scale)
             self._adjustments_panel.set_preview(after)
 
     def _on_preview_error(self, message: str) -> None:
@@ -507,11 +530,24 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self, lambda: self._open_path(path))
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt override
+        if self._busy:
+            # Closing now would lose the result, including any error message.
+            self._close_when_idle = True
+            self._toast.show_message(
+                "Chiaro will close when the photo is finished", _NOTICE_DURATION_MS
+            )
+            event.ignore()
+            return
         if not self._may_discard_edits():
             event.ignore()
             return
         self._pool.waitForDone(1000)
         super().closeEvent(event)
+
+    def _close_if_requested(self) -> None:
+        if self._close_when_idle:
+            self._close_when_idle = False
+            self.close()
 
 
 def _ask_to_save_edits(parent: QWidget, photo_name: str) -> QMessageBox.StandardButton:
@@ -559,7 +595,7 @@ def _dropped_image_path(mime: QMimeData) -> Path | None:
     if not url.isLocalFile():
         return None
     path = Path(url.toLocalFile())
-    if path.suffix.lower() not in _SUPPORTED_SUFFIXES or not path.is_file():
+    if path.suffix.lower() not in SUPPORTED_SUFFIXES or not path.is_file():
         return None
     return path
 

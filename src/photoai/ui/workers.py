@@ -27,7 +27,7 @@ class WorkerSignals(QObject):
 class RenderPreviewSignals(QObject):
     """Signals emitted by preview render workers."""
 
-    finished = Signal(int, object, object)  # generation, before QImage, after QImage
+    finished = Signal(int, object, object)  # generation or version, before QImage, after QImage
     error = Signal(str)
 
 
@@ -60,7 +60,7 @@ class LoadImageJob(QRunnable):
 
     @Slot()
     def run(self) -> None:
-        logger.info("LoadImageJob start path=%s", self.path)
+        logger.info("LoadImageJob start file=%s", self.path.name)
         try:
             data = load(self.path)
         except Exception as exc:  # noqa: BLE001 — surface any I/O failure to UI
@@ -68,8 +68,8 @@ class LoadImageJob(QRunnable):
             self.signals.error.emit(str(exc))
             return
         logger.info(
-            "LoadImageJob done path=%s shape=%s dtype=%s",
-            self.path,
+            "LoadImageJob done file=%s shape=%s dtype=%s",
+            self.path.name,
             data.pixels.shape,
             data.pixels.dtype,
         )
@@ -98,7 +98,7 @@ class SaveImageJob(QRunnable):
 
     @Slot()
     def run(self) -> None:
-        logger.info("SaveImageJob start path=%s quality=%d", self.path, self.quality)
+        logger.info("SaveImageJob start file=%s quality=%d", self.path.name, self.quality)
         try:
             pixels = Renderer().render(self.image.pixels, self.recipe, preview=False)
             edited = replace(self.image, pixels=pixels)
@@ -107,7 +107,7 @@ class SaveImageJob(QRunnable):
             logger.exception("SaveImageJob failed path=%s", self.path)
             self.signals.error.emit(str(exc))
             return
-        logger.info("SaveImageJob done path=%s", self.path)
+        logger.info("SaveImageJob done file=%s", self.path.name)
         self.signals.saved.emit(self.path)
 
 
@@ -161,3 +161,29 @@ class RenderPreviewJob(QRunnable):
             after.height(),
         )
         self.signals.finished.emit(self.generation, before, after)
+
+
+class RenderFullJob(QRunnable):
+    """Render before/after images of the whole photo at full size on a worker thread."""
+
+    def __init__(
+        self, image: ImageData, recipe: Recipe, *, version: int, include_before: bool
+    ) -> None:
+        super().__init__()
+        self.image = image
+        self.recipe = recipe
+        self.version = version
+        self.include_before = include_before
+        self.signals = RenderPreviewSignals()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            pixels = self.image.pixels
+            before = pixels_to_qimage(pixels) if self.include_before else None
+            after = pixels_to_qimage(Renderer().render(pixels, self.recipe, preview=False))
+        except Exception as exc:  # noqa: BLE001 — surface any render failure to UI
+            logger.exception("RenderFullJob failed version=%d", self.version)
+            self.signals.error.emit(str(exc))
+            return
+        self.signals.finished.emit(self.version, before, after)
