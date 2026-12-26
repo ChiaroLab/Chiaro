@@ -64,7 +64,7 @@ for an empty array or one that isn't `(H, W, 3)`. Frozen dataclass, all floats:
 | Problem | Triggers when | Starting fix |
 | --- | --- | --- |
 | Underexposed | mean < 0.25 and p95 < 0.5 | `exposure`: ev = log2(0.4 / mean), capped so p95 stays ≤ 0.95 |
-| Overexposed | clipped highlights > 5% or mean > 0.75 | `exposure` down toward mean 0.5, plus `highlights` = −200 × clipped share |
+| Overexposed | clipped highlights > 5% or mean > 0.75 | `exposure` down toward mean 0.5 or, when the mean is already at or below 0.5, `highlights` = −200 × clipped share. Both keep large pure white areas at about 85% or brighter |
 | Low contrast | spread < 0.4 after the suggested exposure gain | `contrast`, from target spread 0.6 / spread |
 | Color cast | b\* < −5, b\* > 18 or \|a\*\| > 18, highlights not blown out | `white_balance`: temperature = −4 × b\* or tint = −6 × a\*, only for the axis that triggered |
 | Noise | sigma > 2/255 | none |
@@ -84,6 +84,7 @@ for an empty array or one that isn't `(H, W, 3)`. Frozen dataclass, all floats:
 - All fixtures come from two scenes, so the thresholds are starting points.
 - Both tilt fixtures have black corners from being rotated. On the landscape rotated with our own `rotate`
   op (no corners), all 12 tilts tried from 2° to 12° are found, within 1°.
+- Pure white areas hold no detail, so heavily overexposed photos can only be darkened a little.
 - The contrast op at its maximum only partly fixes the low-contrast fixtures (spread 0.25 → 0.29 and 0.24 → 0.35).
 
 ## Steps

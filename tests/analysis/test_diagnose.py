@@ -144,10 +144,10 @@ def test_flat_tones_that_exposure_will_stretch_are_not_low_contrast() -> None:
 
 
 def test_blown_highlights_in_a_dark_photo_are_not_darkened_further() -> None:
-    fix = _fix_params(replace(HEALTHY, mean_luma=0.4, clipped_highlights=0.2))
+    fix = _fix_params(replace(HEALTHY, mean_luma=0.4, clipped_highlights=0.1))
 
     assert list(fix) == ["highlights"]
-    assert fix["highlights"]["amount"] == pytest.approx(-40.0)
+    assert fix["highlights"]["amount"] == pytest.approx(-20.0)
 
 
 def test_a_bright_photo_without_clipping_only_needs_exposure() -> None:
@@ -155,6 +155,29 @@ def test_a_bright_photo_without_clipping_only_needs_exposure() -> None:
 
     assert list(fix) == ["exposure"]
     assert 0.8 * 2 ** fix["exposure"]["ev"] == pytest.approx(0.5)
+
+
+def test_the_more_is_pure_white_the_less_a_bright_photo_is_darkened() -> None:
+    white_after_fix = [
+        2
+        ** _fix_params(replace(HEALTHY, mean_luma=0.8, clipped_highlights=share))["exposure"]["ev"]
+        for share in (0.0, 0.02, 0.05, 0.5)
+    ]
+
+    assert white_after_fix[0] < white_after_fix[1] < white_after_fix[2]
+    assert white_after_fix[2:] == pytest.approx([0.85, 0.85])
+
+
+@pytest.mark.parametrize("mean_luma", [0.4, 0.55, 0.9])
+@pytest.mark.parametrize("clipped_highlights", [0.06, 0.3, 0.9])
+def test_large_white_areas_do_not_turn_gray(mean_luma: float, clipped_highlights: float) -> None:
+    metrics = replace(HEALTHY, mean_luma=mean_luma, clipped_highlights=clipped_highlights)
+    white = np.ones((4, 4, 3), dtype=np.float32)
+
+    steps = _only_diagnosis(metrics).suggested_steps
+    fixed = Renderer().render(white, Recipe(steps=steps), preview=False)
+
+    assert 0.84 < float(fixed.min()) < 1.0
 
 
 def test_blown_highlights_hide_the_color_cast() -> None:
@@ -287,6 +310,17 @@ def test_sample_photos_trigger_their_problem(name: str, suffix: str, problem: Pr
 )
 def test_suggested_steps_fix_the_problem(name: str, suffix: str, problem: Problem) -> None:
     assert problem not in _problems(_metrics_after_fix(name + suffix))
+
+
+@pytest.mark.parametrize("name", ["03_overexposed", "03_overexposed_1"])
+def test_blown_out_areas_of_sample_photos_stay_bright(name: str) -> None:
+    preview = _preview(name)
+    blown_out = preview.min(axis=-1) >= 0.99
+    steps = [step for d in diagnose(_fixture_metrics(name)) for step in d.suggested_steps]
+
+    fixed = Renderer().render(preview, Recipe(steps=steps), preview=False)
+
+    assert float(fixed[blown_out].mean()) > 0.8
 
 
 @pytest.mark.parametrize("name", ["04_low_contrast", "04_low_contrast_1"])

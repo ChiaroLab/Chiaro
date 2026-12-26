@@ -30,7 +30,7 @@ The mouse wheel zooms toward the pointer, between about 5% and 3200%.
 | Problem | Suggested fix |
 | --- | --- |
 | **Too dark** | **Brightness** |
-| **Too bright** | **Brightness**, **Highlights** or both |
+| **Too bright** | **Brightness** or **Highlights**, limited so that pure white areas do not turn gray |
 | **Low contrast** | **Contrast** |
 | **Color tint** | **Warmth**, **Tint** or both |
 | **Noise** | None yet |

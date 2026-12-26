@@ -23,7 +23,10 @@ THRESHOLDS: Final[dict[str, float]] = {
     "bright_mean_limit": 0.75,
     "bright_mean_severe": 0.95,
     "bright_mean_target": 0.5,
+    # Pure white holds no detail to recover, so darkening it further only turns it gray.
+    "white_after_fix_min": 0.85,
     "highlights_per_clipped_share": -200.0,
+    "highlights_amount_min": -33.0,  # leaves pure white at about white_after_fix_min
     "spread_limit": 0.4,
     "spread_severe": 0.1,
     "spread_target": 0.6,
@@ -107,14 +110,17 @@ def _overexposed(metrics: ImageMetrics) -> Diagnosis | None:
         and metrics.clipped_highlights <= THRESHOLDS["bright_clipped_limit"]
     ):
         return None
-    steps: list[Step] = []
+    # Both steps dim pure white, so using them together would turn it gray.
     if metrics.mean_luma > THRESHOLDS["bright_mean_target"]:
-        ev = math.log2(THRESHOLDS["bright_mean_target"] / metrics.mean_luma)
-        steps.append(_step("exposure", "The photo looks too bright, so this darkens it.", ev=ev))
-    if metrics.clipped_highlights > 0.0:
+        step = _step(
+            "exposure", "The photo looks too bright, so this darkens it.", ev=_bright_ev(metrics)
+        )
+    else:
         amount = THRESHOLDS["highlights_per_clipped_share"] * metrics.clipped_highlights
-        steps.append(
-            _step("highlights", "Some areas are pure white, so this softens them.", amount=amount)
+        step = _step(
+            "highlights",
+            "Some areas are pure white, so this softens them.",
+            amount=max(amount, THRESHOLDS["highlights_amount_min"]),
         )
     return Diagnosis(
         problem=Problem.OVEREXPOSED,
@@ -123,7 +129,7 @@ def _overexposed(metrics: ImageMetrics) -> Diagnosis | None:
             _severity(metrics.clipped_highlights, "bright_clipped"),
         ),
         evidence=_evidence(metrics, "mean_luma", "clipped_highlights"),
-        suggested_steps=_steps(*steps),
+        suggested_steps=_steps(step),
     )
 
 
@@ -240,6 +246,14 @@ def _dark_ev(metrics: ImageMetrics) -> float:
     gain_to_target = THRESHOLDS["dark_mean_target"] / max(metrics.mean_luma, _MIN_LUMA)
     gain_to_white = THRESHOLDS["dark_p95_max"] / max(metrics.p95_luma, _MIN_LUMA)
     return math.log2(min(gain_to_target, gain_to_white))
+
+
+def _bright_ev(metrics: ImageMetrics) -> float:
+    """Return the darkening that reaches the target mean, or less the more is pure white."""
+    ev_to_target = math.log2(THRESHOLDS["bright_mean_target"] / metrics.mean_luma)
+    ev_keeping_white = max(ev_to_target, math.log2(THRESHOLDS["white_after_fix_min"]))
+    white_weight = min(1.0, metrics.clipped_highlights / THRESHOLDS["bright_clipped_limit"])
+    return ev_to_target + white_weight * (ev_keeping_white - ev_to_target)
 
 
 def _severity(value: float, threshold: str) -> float:
