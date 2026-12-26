@@ -23,6 +23,31 @@ the last change. Exports always use the full resolution.
 
 The mouse wheel zooms toward the pointer, between about 5% and 3200%.
 
+## AI checklist
+
+**Analyze photo** checks the original photo, without your edits, for these problems:
+
+| Problem | Suggested fix |
+| --- | --- |
+| **Too dark** | **Brightness** |
+| **Too bright** | **Brightness**, **Highlights** or both |
+| **Low contrast** | **Contrast** |
+| **Color tint** | **Warmth**, **Tint** or both |
+| **Noise** | None yet |
+| **Blurry** | **Sharpen** and **Radius** |
+| **Tilted** | **Straighten** |
+
+| Control | Function |
+| --- | --- |
+| Numbered circle | Switches a fix on or off. Fixes start switched off. Switching one off restores the values it replaced |
+| **Strength** | Scales the fix from 0% to 150% of the suggestion, up to the slider's limit |
+| **Fine-tune** | Shows the individual sliders of the fix |
+| **Apply all** | Switches on every fix, as one undo step |
+| **Reset to AI suggestion** | Returns the fixes that are on to their suggested values |
+| **Cancel** | Stops waiting for the analysis |
+
+Fixes move the sliders in the Adjust panel, and moving those sliders changes the fix.
+
 ## Adjust panel
 
 Double-clicking a slider resets it to its default. **Reset** next to a group name resets

@@ -230,7 +230,7 @@ Goal: fast, explainable detection of common problems, each mapped to a starting 
 - [x] **2.1 Metrics** — exposure (mean luminance, % clipped shadows/highlights), contrast (luminance std / percentile spread), color cast (gray-world deviation in Lab), saturation level, sharpness (variance of Laplacian), noise (MAD of high-pass in flat regions), tilt (dominant near-horizontal lines via Hough).
 - [x] **2.2 Diagnosis model** — `Diagnosis(problem, severity 0..1, evidence: dict, suggested_steps: list[Step])`.
 - [x] **2.3 Rules mapping** — metrics → diagnoses → initial params (e.g. cast in Lab b\* → temperature correction).
-- [ ] **2.4 "Auto fix" button** — applies all suggested steps as `source="ai"`, undoable as one history entry.
+- [x] **2.4 "Auto fix" button** — applies all suggested steps as `source="ai"`, undoable as one history entry.
 
 ```
 (2.1, Plan mode) Read @AGENTS.md. Implement analysis/metrics.py with pure functions computing

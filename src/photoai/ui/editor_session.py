@@ -1,6 +1,6 @@
 """Editor session: recipe state, debounce, and preview scheduling."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 
 import shiboken6
@@ -136,8 +136,20 @@ class EditorSession(QObject):
             msg = f"Op '{op}' not in recipe"
             raise KeyError(msg)
 
-        self._recipe = validate_recipe(Recipe(steps=steps))
         logger.debug("Param %s.%s=%s", op, name, clamped)
+        self._change_steps(steps)
+
+    def replace_steps(self, replacements: Sequence[Step]) -> None:
+        """Replace the steps of the same ops, as one undo step, and debounce preview."""
+        by_op = {step.op: step for step in replacements}
+        missing = set(by_op) - {step.op for step in self._recipe.steps}
+        if missing:
+            msg = f"Ops not in recipe: {', '.join(sorted(missing))}"
+            raise KeyError(msg)
+        self._change_steps([by_op.get(step.op, step) for step in self._recipe.steps])
+
+    def _change_steps(self, steps: list[Step]) -> None:
+        self._recipe = validate_recipe(Recipe(steps=steps))
         self.recipe_changed.emit(self._recipe)
         self._schedule_preview()
         if self._open_groups == 0:

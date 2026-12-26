@@ -73,11 +73,13 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 
 - Open / Export for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
 - Canvas preview with zoom/pan/before-after (`ui/canvas.py`)
-- Background I/O and preview render via `QThreadPool` (`ui/workers.py`)
+- Background I/O, preview render and photo analysis via `QThreadPool` (`ui/workers.py`)
 
 - Adjust panel with histogram and crop presets (`ui/panels/`, `ui/crop_presets.py`)
 - Undo and redo (`core/history.py`, `ui/editor_session.py`)
 - Saved edits next to the photo (`core/sidecar.py`)
+- AI checklist: photo analysis with fixes to switch on, tune or undo
+  (`ui/panels/ai_checklist.py`, `ui/fix_suggestions.py`)
 
 **In core**
 
@@ -87,7 +89,7 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 - Builtin ops: `exposure`, `contrast`, `highlights`, `shadows`, `white_balance`,
   `saturation`, `vibrance`, `sharpen`, `rotate`, `crop`
 
-**In analysis** (not used by the UI yet)
+**In analysis**
 
 - `compute_metrics`: brightness, clipping, contrast, color, sharpness, noise and tilt of a
   preview-sized image (`analysis/metrics.py`)
@@ -97,8 +99,6 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 **Placeholders**
 
 - The `ai/` package exists but is empty
-- The AI checklist panel (`ui/panels/ai_checklist.py`) is built but hidden, because
-  photo analysis is not connected to the UI yet
 
 ## Adding an op
 

@@ -2,7 +2,7 @@
 
 Chiaro is a photo editor that runs entirely on your computer. You can adjust light, color
 and detail, straighten and crop, compare with the original, save your edits and export
-the result. Photo analysis with suggested fixes is not available yet.
+the result. **Analyze photo** looks for common problems and suggests fixes.
 
 ## New to Chiaro?
 

@@ -4,7 +4,7 @@ The panel is a view. It reports what the user did through signals and never
 edits the recipe or scales params itself.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from enum import Enum
 from typing import Final
 
@@ -25,7 +25,7 @@ from photoai.core.recipe import Param, Step
 from photoai.core.registry import get
 from photoai.ui.icons import icon
 from photoai.ui.theme import qcolor, set_style_property
-from photoai.ui.widgets.buttons import NOT_AVAILABLE_TOOLTIP, make_button
+from photoai.ui.widgets.buttons import make_button
 from photoai.ui.widgets.check_toggle import CheckToggle
 from photoai.ui.widgets.flow_layout import FlowLayout
 from photoai.ui.widgets.labels import make_badge, make_chip, make_label
@@ -36,7 +36,7 @@ _CIRCLE_SIZE: Final = 26
 _SKELETON_TITLE_WIDTHS: Final = (52, 64, 46, 58)  # percent of the row width
 _SKELETON_OPACITY_STEP: Final = 0.12
 _STRENGTH: Final = Param(name="strength", min=0, max=150, default=100, step=1, label="Strength")
-_ANALYZE_HINT: Final = "I'll check light, color, straightness and noise."
+_ANALYZE_HINT: Final = "I'll check light, color, sharpness, straightness and noise."
 
 
 class ChecklistState(Enum):
@@ -111,6 +111,8 @@ class _FixRow(QFrame):
     select_requested = Signal()
     strength_changed = Signal(float)
     param_changed = Signal(str, float)  # param name, value
+    edit_started = Signal()  # a slider drag began
+    edit_finished = Signal()  # the drag ended
 
     def __init__(self, step: Step, number: int, *, last: bool) -> None:
         super().__init__()
@@ -129,6 +131,7 @@ class _FixRow(QFrame):
 
         self._strength = LabeledSlider(_STRENGTH, ValueFormat(suffix="%"))
         self._fine_tune_button = make_button("Fine-tune", "disclosure", height=24)
+        self._param_sliders: dict[str, LabeledSlider] = {}
         self._fine_tune = self._build_fine_tune(step)
         self._fine_tune_open = False
 
@@ -148,9 +151,13 @@ class _FixRow(QFrame):
 
         self._toggle.toggled.connect(self._on_toggled)
         self._header.clicked.connect(self.select_requested)
-        self._strength.value_changed.connect(self.strength_changed)
+        self._strength.value_changed.connect(self._on_strength_changed)
+        for slider in (self._strength, *self._param_sliders.values()):
+            slider.drag_started.connect(self.edit_started)
+            slider.drag_finished.connect(self.edit_finished)
         self._fine_tune_button.clicked.connect(self._toggle_fine_tune)
         self._selected = False
+        self._showing_values = False
         self._refresh()
 
     def is_on(self) -> bool:
@@ -162,6 +169,16 @@ class _FixRow(QFrame):
         self._toggle.setChecked(enabled)
         self._toggle.blockSignals(False)
         self._refresh()
+
+    def show_values(self, params: Mapping[str, float], strength_percent: float) -> None:
+        """Move the sliders without reporting the moves as user edits."""
+        self._showing_values = True
+        try:
+            self._strength.set_value(strength_percent)
+            for name, value in params.items():
+                self._param_sliders[name].set_value(value)
+        finally:
+            self._showing_values = False
 
     def set_selected(self, selected: bool) -> None:
         self._selected = selected
@@ -194,10 +211,19 @@ class _FixRow(QFrame):
             row = LabeledSlider(param, format_for_param(param, step.op))
             row.set_value(step.params.get(param.name, param.default))
             row.value_changed.connect(
-                lambda value, name=param.name: self.param_changed.emit(name, value)
+                lambda value, name=param.name: self._on_param_changed(name, value)
             )
+            self._param_sliders[param.name] = row
             layout.addWidget(row)
         return frame
+
+    def _on_strength_changed(self, percent: float) -> None:
+        if not self._showing_values:
+            self.strength_changed.emit(percent)
+
+    def _on_param_changed(self, name: str, value: float) -> None:
+        if not self._showing_values:
+            self.param_changed.emit(name, value)
 
     def _on_toggled(self, checked: bool) -> None:
         self._refresh()
@@ -209,7 +235,7 @@ class _FixRow(QFrame):
 
     def _refresh(self) -> None:
         on = self.is_on()
-        self._status.setText("On" if on else "Skipped")
+        self._status.setText("On" if on else "Off")
         for label in (self._name, self._badge, self._reason):
             set_style_property(label, "dim", not on)
         self._strength.setVisible(self._selected)
@@ -271,6 +297,8 @@ class AiChecklistPanel(QFrame):
     fix_toggled = Signal(int, bool)  # fix index, enabled
     strength_changed = Signal(int, float)  # fix index, percent
     fix_param_changed = Signal(int, str, float)  # fix index, param name, value
+    edit_started = Signal()  # a drag of a fix slider began
+    edit_finished = Signal()  # the drag ended
     fixes_on_changed = Signal(int, int)  # enabled count, total
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -339,11 +367,6 @@ class AiChecklistPanel(QFrame):
         self._state = state
         self._refresh_state()
 
-    def set_analyze_available(self, available: bool) -> None:
-        """Enable the Analyze button; disabled explains that analysis is not built yet."""
-        self._analyze_button.setEnabled(available)
-        self._analyze_button.setToolTip("" if available else NOT_AVAILABLE_TOOLTIP)
-
     def set_progress(self, percent: float, step_text: str) -> None:
         """Update the analyzing progress bar and the line describing the current step."""
         self._progress_bar.setValue(round(min(100.0, max(0.0, percent))))
@@ -382,6 +405,12 @@ class AiChecklistPanel(QFrame):
         """Switch fix ``index`` on or off without emitting ``fix_toggled``."""
         self._rows[index].set_on(enabled)
         self._refresh_count()
+
+    def show_fix_values(
+        self, index: int, params: Mapping[str, float], *, strength_percent: float
+    ) -> None:
+        """Move the sliders of fix ``index`` without emitting change signals."""
+        self._rows[index].show_values(params, strength_percent)
 
     def selected_fix(self) -> int | None:
         """Index of the expanded fix row, if any."""
@@ -541,6 +570,8 @@ class AiChecklistPanel(QFrame):
             row.param_changed.connect(
                 lambda name, value, i=index: self.fix_param_changed.emit(i, name, value)
             )
+            row.edit_started.connect(self.edit_started)
+            row.edit_finished.connect(self.edit_finished)
         # Start with the first fix expanded so its sliders are discoverable.
         self.select_fix(0 if new_rows else None)
 
@@ -565,8 +596,9 @@ class AiChecklistPanel(QFrame):
         for state, block in self._state_blocks.items():
             block.setVisible(state is self._state)
         self._analyze_circle.setChecked(results)
-        self._count_block.setVisible(results)
-        self._footer.setVisible(results)
+        has_fixes = results and bool(self._rows)
+        self._count_block.setVisible(has_fixes)
+        self._footer.setVisible(has_fixes)
         for row in self._rows:
             row.setVisible(results)
         for skeleton in self._skeletons:
