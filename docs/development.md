@@ -57,7 +57,7 @@ Dependency direction is **ui → ai/analysis → core**. `core/` must not import
 | Package     | Role                                              |
 | ----------- | ------------------------------------------------- |
 | `core/`     | Image I/O, ops, Recipe model, registry            |
-| `analysis/` | Deterministic metrics → Diagnosis (placeholder)   |
+| `analysis/` | Deterministic metrics → Diagnosis                 |
 | `ai/`       | Local AI detection + advisor (placeholder)        |
 | `ui/`       | Qt widgets; heavy work in `ui/workers.py`         |
 
@@ -87,11 +87,18 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 - Builtin ops: `exposure`, `contrast`, `highlights`, `shadows`, `white_balance`,
   `saturation`, `vibrance`, `sharpen`, `rotate`, `crop`
 
+**In analysis** (not used by the UI yet)
+
+- `compute_metrics`: brightness, clipping, contrast, color, sharpness, noise and tilt of a
+  preview-sized image (`analysis/metrics.py`)
+- `diagnose`: problems with suggested steps; its limits are in `THRESHOLDS`
+  (`analysis/diagnose.py`)
+
 **Placeholders**
 
-- `ai/` and `analysis/` packages exist but are empty
+- The `ai/` package exists but is empty
 - The AI checklist panel (`ui/panels/ai_checklist.py`) is built but hidden, because
-  photo analysis does not exist yet
+  photo analysis is not connected to the UI yet
 
 ## Adding an op
 
