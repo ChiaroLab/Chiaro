@@ -40,13 +40,16 @@ The mouse wheel zooms toward the pointer, between about 5% and 3200%.
 | Control | Function |
 | --- | --- |
 | Numbered circle | Switches a fix on or off. Fixes start switched off. Switching one off restores the values it replaced |
-| **Strength** | Scales the fix from 0% to 150% of the suggestion, up to the slider's limit |
+| **Strength** | Scales the fix from 0% to 150% of the suggestion, up to the slider's limit. Sliders you moved under **Fine-tune** keep their value, except the one that sets the strength (the first the fix changes) |
 | **Fine-tune** | Shows the individual sliders of the fix |
-| **Apply all** | Switches on every fix, as one undo step |
+| **Apply all** | Switches on every fix except **Color tint**, as one undo step. A blue sky or a sunset can look like a tint, so you decide on that one |
 | **Reset to AI suggestion** | Returns the fixes that are on to their suggested values |
 | **Cancel** | Stops waiting for the analysis |
 
 Fixes move the sliders in the Adjust panel, and moving those sliders changes the fix.
+
+The **Straighten** fix keeps quarter turns: a photo turned by 90° stays turned. It replaces
+smaller angles.
 
 ## Adjust panel
 
@@ -64,7 +67,7 @@ every slider in the group, but not the crop. The arrow at the top collapses the 
 | Color | **Saturation** | −100 to +100 | 0 | Weakens or strengthens all colors equally; −100 is black and white |
 | Color | **Vibrance** | −100 to +100 | 0 | Weakens or strengthens colors, mostly muted ones |
 | Detail | **Sharpen** | 0 to 200 | 0 | Strength of sharpening |
-| Detail | **Radius** | 0.5 to 3.0 | 1.0 | Width of the sharpened edges, in full-resolution pixels; no effect when **Sharpen** is 0 |
+| Detail | **Radius** | 0.5 to 10.0 | 1.0 | Width of the sharpened edges, in full-resolution pixels; no effect when **Sharpen** is 0 |
 | Geometry | **Straighten** | −180.0° to +180.0° | 0.0° | Rotates clockwise (negative) or counterclockwise (positive); trims the empty corners |
 
 ### Crop presets

@@ -1,5 +1,6 @@
 """Connects the AI checklist to photo analysis and to the recipe."""
 
+import math
 from collections.abc import Sequence
 from typing import Final
 
@@ -8,8 +9,9 @@ from PySide6.QtCore import QObject, QThreadPool, Signal
 
 from photoai.analysis.diagnose import Diagnosis, Problem
 from photoai.core.image_io import ImageData
+from photoai.core.ops.rotate import nearest_quarter_turn
 from photoai.core.recipe import Recipe, Step
-from photoai.core.strength import scaled_step, strength_of
+from photoai.core.strength import rescaled_step, strength_of
 from photoai.log import get_logger
 from photoai.ui.editor_session import EditorSession
 from photoai.ui.panels.ai_checklist import AiChecklistPanel, ChecklistState
@@ -25,6 +27,9 @@ _PROBLEM_LABELS: Final[dict[Problem, str]] = {
     Problem.TILT: "Tilted",
 }
 _FULL_STRENGTH_PERCENT: Final = 100.0
+# A blue sky or a sunset looks like a tint, so only the user can tell if this fix is needed.
+_NOT_IN_APPLY_ALL: Final = frozenset({"white_balance"})
+_ROTATE_OP: Final = "rotate"
 logger = get_logger(__name__)
 
 
@@ -120,23 +125,31 @@ class FixSuggestions(QObject):
         if enabled:
             self._switch_on([suggested])
         else:
-            unedited = Step(op=suggested.op)
+            unedited = _with_turn(Step(op=suggested.op), self._quarter_turn())
             self.steps_requested.emit([self._replaced.get(suggested.op, unedited)])
 
     def _apply_all(self) -> None:
-        self._switch_on([step for step in self._suggested if not self._is_on(step.op)])
+        self._switch_on(
+            [
+                step
+                for step in self._suggested
+                if step.op not in _NOT_IN_APPLY_ALL and not self._is_on(step.op)
+            ]
+        )
 
     def _switch_on(self, steps: list[Step]) -> None:
         for step in steps:
             self._replaced[step.op] = self._recipe_step(step.op)
-        self.steps_requested.emit(steps)
+        self._request_on_turned_photo(steps)
 
     def _reset_to_suggested(self) -> None:
-        self.steps_requested.emit([step for step in self._suggested if self._is_on(step.op)])
+        self._request_on_turned_photo([step for step in self._suggested if self._is_on(step.op)])
 
     def _on_strength_changed(self, index: int, percent: float) -> None:
+        suggested = self._suggested[index]
+        current = _with_turn(self._recipe_step(suggested.op), -self._quarter_turn())
         strength = percent / _FULL_STRENGTH_PERCENT
-        self.steps_requested.emit([scaled_step(self._suggested[index], strength)])
+        self._request_on_turned_photo([rescaled_step(current, suggested, strength)])
 
     def _on_param_changed(self, index: int, name: str, value: float) -> None:
         current = self._recipe_step(self._suggested[index].op)
@@ -146,22 +159,40 @@ class FixSuggestions(QObject):
     def _show_recipe(self, recipe: Recipe) -> None:
         """Show which fixes ``recipe`` holds and how strongly they are applied."""
         steps_by_op = {step.op: step for step in recipe.steps}
+        turn = self._quarter_turn()
         for index, suggested in enumerate(self._suggested):
             current = steps_by_op[suggested.op]
             enabled = current.source == "ai"
-            shown = current if enabled else suggested
+            shown = current if enabled else _with_turn(suggested, turn)
+            strength = strength_of(_with_turn(shown, -turn), suggested)
             self._panel.set_fix_enabled(index, enabled)
             self._panel.show_fix_values(
                 index,
                 shown.params,
-                strength_percent=strength_of(shown, suggested) * _FULL_STRENGTH_PERCENT,
+                strength_percent=strength * _FULL_STRENGTH_PERCENT,
             )
+
+    def _request_on_turned_photo(self, steps: Sequence[Step]) -> None:
+        """Request ``steps``, keeping the quarter turn the analysis didn't know about."""
+        turn = self._quarter_turn()
+        self.steps_requested.emit([_with_turn(step, turn) for step in steps])
+
+    def _quarter_turn(self) -> float:
+        return nearest_quarter_turn(self._recipe_step(_ROTATE_OP).params["angle"])
 
     def _is_on(self, op: str) -> bool:
         return self._recipe_step(op).source == "ai"
 
     def _recipe_step(self, op: str) -> Step:
         return next(step for step in self._session.recipe.steps if step.op == op)
+
+
+def _with_turn(step: Step, turn: float) -> Step:
+    """Return a rotate step turned further by ``turn`` degrees; other steps unchanged."""
+    if step.op != _ROTATE_OP or turn == 0.0:
+        return step
+    angle = math.remainder(step.params.get("angle", 0.0) + turn, 360.0)
+    return step.model_copy(update={"params": {**step.params, "angle": angle}})
 
 
 def _summary(diagnoses: Sequence[Diagnosis]) -> str:

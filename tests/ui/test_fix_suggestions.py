@@ -1,6 +1,7 @@
 """Analyzing a photo from the checklist and switching the suggested fixes on and off."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -8,6 +9,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QPushButton
 from pytestqt.qtbot import QtBot
 
+from photoai.analysis.diagnose import Diagnosis, Problem
+from photoai.config import load_config, reset_config
 from photoai.core.image_io import ImageData
 from photoai.core.recipe import Recipe, Step
 from photoai.ui import workers
@@ -318,3 +321,127 @@ def test_a_failed_analysis_is_reported_and_can_be_retried(
 
     assert messages == ["broken"]
     assert window._checklist.state() is ChecklistState.LOADED
+
+
+def test_strength_keeps_a_fine_tuned_param(qtbot: QtBot, analyzed: MainWindow) -> None:
+    _toggle(qtbot, analyzed, _SHARPEN)
+    amount = _step(analyzed, "sharpen").params["amount"]
+    analyzed._checklist.fix_param_changed.emit(_SHARPEN, "radius", 0.8)
+
+    analyzed._checklist.strength_changed.emit(_SHARPEN, 50.0)
+
+    params = _step(analyzed, "sharpen").params
+    assert params == pytest.approx({"amount": amount / 2, "radius": 0.8})
+
+
+def _analyze_with_suggestion(
+    qtbot: QtBot,
+    window: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    problem: Problem,
+    step: Step,
+) -> None:
+    diagnosis = Diagnosis(problem=problem, severity=0.5, evidence={}, suggested_steps=[step])
+    monkeypatch.setattr(workers, "diagnose", lambda *_args, **_kwargs: [diagnosis])
+    _button(window, "Analyze photo").click()
+    qtbot.waitUntil(lambda: window._checklist.state() is ChecklistState.RESULTS, timeout=10_000)
+
+
+def _angle(window: MainWindow) -> float:
+    return _step(window, "rotate").params["angle"]
+
+
+_STRAIGHTEN = Step(op="rotate", params={"angle": 3.0}, source="ai")
+
+
+@pytest.mark.parametrize(
+    ("angle_before", "straightened"),
+    [(0.0, 3.0), (2.0, 3.0), (90.0, 93.0), (-90.0, -87.0), (180.0, -177.0)],
+)
+def test_straightening_keeps_quarter_turns(
+    qtbot: QtBot,
+    window: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    angle_before: float,
+    straightened: float,
+) -> None:
+    window.set_image(_good_photo())
+    window.session.set_param("rotate", "angle", angle_before)
+    _analyze_with_suggestion(qtbot, window, monkeypatch, Problem.TILT, _STRAIGHTEN)
+
+    _button(window, "Apply all").click()
+    assert _angle(window) == pytest.approx(straightened)
+    assert _strength(window).value() == 100
+
+    _button(window, "Reset to AI suggestion").click()
+    assert _angle(window) == pytest.approx(straightened)
+
+    _toggle(qtbot, window, 0)
+    assert _angle(window) == angle_before
+
+
+def test_strength_scales_only_the_tilt_of_a_turned_photo(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.set_image(_good_photo())
+    window.session.set_param("rotate", "angle", 90.0)
+    _analyze_with_suggestion(qtbot, window, monkeypatch, Problem.TILT, _STRAIGHTEN)
+    _toggle(qtbot, window, 0)
+
+    _strength(window).set_value(50)
+
+    assert _angle(window) == pytest.approx(91.5)
+    assert _strength(window).value() == 50
+
+
+def test_switching_off_a_saved_straighten_fix_keeps_the_quarter_turn(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.set_image(_good_photo())
+    saved = _STRAIGHTEN.model_copy(update={"params": {"angle": 93.0}})
+    window.session.replace_steps([saved])
+    _analyze_with_suggestion(qtbot, window, monkeypatch, Problem.TILT, _STRAIGHTEN)
+
+    _toggle(qtbot, window, 0)
+
+    assert _angle(window) == 90.0
+
+
+def test_apply_all_leaves_a_possible_color_tint_to_the_user(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.set_image(_good_photo())
+    warmer = Step(op="white_balance", params={"temperature": 40.0, "tint": 0.0}, source="ai")
+    _analyze_with_suggestion(qtbot, window, monkeypatch, Problem.COLOR_CAST, warmer)
+
+    _button(window, "Apply all").click()
+    assert _step(window, "white_balance").params["temperature"] == 0.0
+
+    _toggle(qtbot, window, 0)
+    assert _step(window, "white_balance").params["temperature"] == 40.0
+    _button(window, "Apply all").click()
+    assert _step(window, "white_balance").params["temperature"] == 40.0
+
+
+def test_the_preview_size_setting_does_not_change_the_analysis(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "photoai.toml").write_text(
+        "[pipeline]\npreview_long_edge = 800\n", encoding="utf-8"
+    )
+    analyzed_shapes: list[tuple[int, ...]] = []
+    preview_scales: list[float] = []
+    monkeypatch.setattr(workers, "compute_metrics", lambda img: analyzed_shapes.append(img.shape))
+    monkeypatch.setattr(
+        workers,
+        "diagnose",
+        lambda _metrics, *, preview_scale: preview_scales.append(preview_scale) or [],
+    )
+    load_config(cwd=tmp_path, environ={})
+    try:
+        workers.AnalyzeJob(ImageData(pixels=np.zeros((1600, 3200, 3), dtype=np.float32))).run()
+    finally:
+        reset_config()
+
+    assert analyzed_shapes == [(800, 1600, 3)]
+    assert preview_scales == [0.5]

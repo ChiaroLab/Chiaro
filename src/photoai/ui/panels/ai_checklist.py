@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from photoai.core.ops import ensure_ops_registered
 from photoai.core.recipe import Param, Step
 from photoai.core.registry import get
+from photoai.core.strength import MAX_STRENGTH
 from photoai.ui.icons import icon
 from photoai.ui.theme import qcolor, set_style_property
 from photoai.ui.widgets.buttons import make_button
@@ -35,7 +36,9 @@ PANEL_WIDTH: Final = 340
 _CIRCLE_SIZE: Final = 26
 _SKELETON_TITLE_WIDTHS: Final = (52, 64, 46, 58)  # percent of the row width
 _SKELETON_OPACITY_STEP: Final = 0.12
-_STRENGTH: Final = Param(name="strength", min=0, max=150, default=100, step=1, label="Strength")
+_STRENGTH: Final = Param(
+    name="strength", min=0, max=100 * MAX_STRENGTH, default=100, step=1, label="Strength"
+)
 _ANALYZE_HINT: Final = "I'll check light, color, sharpness, straightness and noise."
 
 
