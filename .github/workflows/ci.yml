@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  pull_request:
+    branches: [main, develop]
   push:
+    tags: ["v*"]
 
 jobs:
   check:
@@ -21,13 +24,34 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: Sync dependencies
-        run: uv sync --all-groups
+        run: uv sync --locked --all-groups
 
       - name: Ruff check
         run: uv run ruff check .
 
       - name: Ruff format
         run: uv run ruff format --check .
+
+      - name: ty
+        run: uv run ty check
+
+      - name: Pytest
+        run: uv run pytest -q
+
+  check-windows:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    # Ruff runs only in `check`: its results do not depend on the platform.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-groups
 
       - name: ty
         run: uv run ty check

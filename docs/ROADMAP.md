@@ -1,4 +1,4 @@
-# AI Photo Editor — Roadmap & Cursor Plan
+    # AI Photo Editor — Roadmap & Cursor Plan
 
 Oct 4, 2026 · @Tommaso Ferrario
 
@@ -11,20 +11,21 @@ A desktop photo editor in Python where an "Analyze" button diagnoses what is wro
 - **AI proposes, the user decides.** The AI never edits pixels directly. It returns parameters for the same non-destructive operations the user controls by hand, so every fix stays adjustable.
 - **Non-destructive from day one.** The original image is never modified; the edit is a list of operations re-rendered on demand.
 - **Fast feedback.** Sliders render on a downscaled preview; the full-resolution render runs only on export.
-- **Two layers of diagnosis.** Cheap, deterministic image metrics (histogram, blur, noise, color cast) run locally first; a vision-language model adds semantic understanding ("backlit portrait, face underexposed").
+- **Two layers of diagnosis.** Cheap, deterministic image metrics (histogram, blur, noise, color cast) run first; a lightweight neural network then catches problems the metrics miss.
+- **Local-only.** Analysis and editing run on the user's computer. Photos, and data derived from them, are never sent over the network.
 
 **Tech stack**
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Language & env | Python 3.12, `uv` | Fast installs, lockfile, one tool for venv + deps |
+| Language & env | Python 3.15, `uv` | Fast installs, lockfile, one tool for venv + deps |
 | UI | PySide6 (Qt 6) | Native desktop, `QGraphicsView` for zoom/pan, mature slider/dock widgets |
 | Image processing | NumPy, OpenCV, Pillow | Vectorized ops; OpenCV for denoise, color spaces, geometry |
 | RAW support (later) | `rawpy` | Optional, Phase 6 |
 | Data models | Pydantic v2 | Typed recipe schema, validates AI output |
-| AI: vision model | Provider interface: Claude / OpenAI API or local Ollama | Swap cloud vs local without touching the UI |
+| AI: problem detection | Lightweight neural network on ONNX Runtime | Runs offline; photos never leave the computer |
 | AI: heavy fixes (later) | ONNX Runtime models (denoise, upscale, segmentation) | Runs offline, no PyTorch dependency at runtime |
-| Quality | Ruff, Pyright, pytest, pytest-qt | Fast lint, types, UI tests |
+| Quality | Ruff, ty, pytest, pytest-qt | Fast lint, types, UI tests |
 | Packaging | PyInstaller (or Briefcase) | Single-folder app for macOS/Windows |
 
 ## Architecture
@@ -54,10 +55,10 @@ photo-ai-editor/
 │   │   ├── metrics.py         # exposure, contrast, cast, blur, noise, tilt
 │   │   └── diagnose.py
 │   ├── ai/
-│   │   ├── provider.py        # VisionProvider protocol
-│   │   ├── providers/         # anthropic.py, openai.py, ollama.py, fake.py
+│   │   ├── detector.py        # ProblemDetector protocol, FakeDetector
+│   │   ├── onnx_detector.py   # local inference
 │   │   ├── prompts.py
-│   │   └── advisor.py         # metrics + VLM -> Recipe
+│   │   └── advisor.py         # metrics + detections -> Recipe
 │   └── ui/
 │       ├── main_window.py
 │       ├── canvas.py          # QGraphicsView, zoom/pan, before/after
@@ -78,7 +79,7 @@ photo-ai-editor/
 
 Goal: an empty but runnable app window, with Cursor already knowing the architecture and conventions, before any feature work. Do steps 0.1–0.4 by hand; let Cursor's agent do 0.5 onward.
 
-**Exit gate:** `uv run photoai` opens a blank window; `uv run pytest`, `ruff check` and `pyright` all pass; rules show up in Cursor Settings › Rules.
+**Exit gate:** `uv run photoai` opens a blank window; `uv run pytest`, `ruff check` and `ty check` all pass; rules show up in Cursor Settings › Rules.
 
 - [x] **0.1 Install Cursor** from cursor.com, sign in, and import your VS Code settings/extensions when prompted. Install the Python extension (Cursor ships its own fork; accept the suggested one).
 - [x] **0.2 Configure Cursor** — Settings › Models: pick one strong model for Plan mode and a fast one for small edits. Turn on Privacy Mode if you'd rather your code isn't retained. Learn the four modes: **Agent** (edits files), **Ask** (read-only, for learning the codebase), **Plan** (researches, asks questions, writes a reviewable plan, then builds), **Debug** (runtime evidence for tricky bugs). `Shift+Tab` cycles them.
@@ -94,19 +95,19 @@ Goal: an empty but runnable app window, with Cursor already knowing the architec
 
 ```markdown
 # Photo AI Editor
-Desktop photo editor (Python 3.12, PySide6). An AI advisor diagnoses photos
+Desktop photo editor (Python 3.15, PySide6). An AI advisor diagnoses photos
 and proposes an editable recipe of non-destructive fixes.
 
 ## Commands
 - Run: `uv run photoai`
 - Test: `uv run pytest -q`
 - Lint/format: `uv run ruff check --fix . && uv run ruff format .`
-- Types: `uv run pyright`
+- Types: `uv run ty check`
 
 ## Architecture (dependency direction: ui -> ai/analysis -> core)
 - `core/`: image I/O, ops, Recipe model, pipeline. NO Qt imports.
 - `analysis/`: deterministic metrics -> Diagnosis.
-- `ai/`: VisionProvider protocol + providers; advisor builds a Recipe.
+- `ai/`: ProblemDetector protocol + local inference; advisor builds a Recipe.
 - `ui/`: Qt widgets only; heavy work runs in `ui/workers.py`.
 
 ## Conventions
@@ -146,26 +147,27 @@ alwaysApply: false
 ```markdown
 # .cursor/rules/ai.mdc
 ---
-description: AI providers and advisor
+description: Local AI detection and advisor
 globs: src/photoai/ai/**/*.py
 alwaysApply: false
 ---
-- Providers implement the VisionProvider protocol; UI never imports a provider directly.
+- Inference runs on this computer; never send photos or data derived from them over the network.
+- Detectors implement the ProblemDetector protocol; UI never imports a detector directly.
 - Model output is parsed into Pydantic models and clamped to each op's param range.
-- API keys come from env vars / keyring, never from code. Tests use FakeProvider.
+- Tests use FakeDetector.
 ```
 
 **Cursor prompt — 0.7 bootstrap (Agent mode)**
 
 ```
 Read @AGENTS.md. Set up the project skeleton:
-1. pyproject.toml: Python 3.12, deps pyside6, numpy, opencv-python-headless, pillow, pydantic;
-   dev deps pytest, pytest-qt, ruff, pyright. Console script `photoai = photoai.app:main`.
+1. pyproject.toml: Python 3.15, deps pyside6, numpy, opencv-python-headless, pillow, pydantic;
+   dev deps pytest, pytest-qt, ruff, ty. Console script `photoai = photoai.app:main`.
 2. Create the folder structure from AGENTS.md with empty __init__.py files.
 3. app.py: a QMainWindow titled "Photo AI Editor", 1280x800, with an empty central widget.
-4. Configure ruff (line length 100, isort) and pyright (strict for core/).
+4. Configure ruff (line length 100, isort) and ty.
 5. One smoke test that the window opens (pytest-qt).
-6. A GitHub Actions workflow running ruff, pyright and pytest on push.
+6. A GitHub Actions workflow running ruff, ty and pytest on push.
 Run the tests and linters and fix any failures before finishing.
 ```
 
@@ -184,14 +186,14 @@ Goal: open a photo, adjust it with sliders, undo, export. No AI yet, but the rec
 **Exit gate:** edit a 24 MP JPEG with no visible slider lag on the preview; export matches the preview; undo/redo works.
 
 - [x] **1.1 Image I/O** — load JPEG/PNG/TIFF to float32 RGB, honor EXIF orientation, save with quality option, keep EXIF on export.
-- [ ] **1.2 Recipe model + op registry (P)** — Pydantic `Param`, `Step`, `Recipe`; registry decorator declaring param ranges.
-- [ ] **1.3 Basic ops** — exposure, contrast, highlights, shadows, white balance (temperature/tint), saturation, vibrance, sharpening, rotate/straighten, crop.
-- [ ] **1.4 Pipeline** — `render(img, recipe, preview)` with a cached downscaled preview (long edge \~1600 px) and per-step result caching.
-- [ ] **1.5 Canvas** — `QGraphicsView` with fit/100%/zoom-to-cursor, pan, and hold-`\` for before/after.
-- [ ] **1.6 Adjustments panel** — sliders auto-generated from the registry, double-click to reset, debounced re-render in a worker.
-- [ ] **1.7 History** — undo/redo of recipe states (`Ctrl+Z`/`Ctrl+Shift+Z`).
-- [ ] **1.8 Histogram widget** — live RGB + luminance histogram of the preview.
-- [ ] **1.9 Save/load edits** — store the recipe as a JSON sidecar (`photo.jpg.photoai.json`).
+- [x] **1.2 Recipe model + op registry (P)** — Pydantic `Param`, `Step`, `Recipe`; registry decorator declaring param ranges.
+- [x] **1.3 Basic ops** — exposure, contrast, highlights, shadows, white balance (temperature/tint), saturation, vibrance, sharpening, rotate/straighten, crop.
+- [x] **1.4 Pipeline** — `render(img, recipe, preview)` with a cached downscaled preview (long edge \~1600 px) and per-step result caching.
+- [x] **1.5 Canvas** — `QGraphicsView` with fit/100%/zoom-to-cursor, pan, and hold-`\` for before/after.
+- [x] **1.6 Adjustments panel** — sliders auto-generated from the registry, double-click to reset, debounced re-render in a worker.
+- [x] **1.7 History** — undo/redo of recipe states (`Ctrl+Z`/`Ctrl+Shift+Z`).
+- [x] **1.8 Histogram widget** — live RGB + luminance histogram of the preview.
+- [x] **1.9 Save/load edits** — store the recipe as a JSON sidecar (`photo.jpg.photoai.json`).
 
 ```
 (1.2, Plan mode) Read @AGENTS.md and @src/photoai/core. Design core/recipe.py and core/registry.py:
@@ -239,33 +241,30 @@ existing ops in core.registry. Thresholds go in one config dict. Write tests tha
 @tests/fixtures/images triggers its expected problem and the control triggers none.
 ```
 
-### Phase 3 — AI understanding (vision-language model)
+### Phase 3 — Local neural network
 
-Goal: the model looks at the photo plus the metrics and returns a structured recipe with a reason for each fix, which the app validates before use.
+Goal: a lightweight neural network that runs on the user's computer spots the problems the Phase 2 rules miss. It outputs the same `Diagnosis` objects, so the rules mapping turns both into fixes. No photo or data derived from it is ever sent over the network.
 
-**Exit gate:** on the fixture set, every model response parses into a valid `Recipe`; switching provider is a settings change; tests run offline with `FakeProvider`.
+**Exit gate:** on the fixture set, the neural network plus metrics detects more known problems than Phase 2 alone and the control image still triggers nothing; analysis works with the network connection off; tests run without the real model through `FakeDetector`.
 
-- [ ] **3.1 Provider interface (P)** — `VisionProvider.analyze(image_jpeg: bytes, metrics: ImageMetrics, ops_schema: dict) -> AdvisorResponse`.
-- [ ] **3.2 First provider** — one cloud provider (Claude or OpenAI) using structured/JSON output; key from env var or `keyring`.
-- [ ] **3.3 Local provider** — Ollama with a vision model, same interface, for offline/private use.
-- [ ] **3.4 Prompt** — system prompt with the op schema, the metrics, and instructions to return JSON: scene description, problems, ordered steps with params and a one-line reason.
-- [ ] **3.5 Advisor** — merges metrics-based and model-based suggestions, de-duplicates ops, clamps params, falls back to Phase 2 rules if the call fails.
-- [ ] **3.6 Privacy & cost** — send only a downscaled JPEG (\~1024 px), strip EXIF/GPS, cache responses by image hash.
+- [ ] **3.1 Detector interface (P)** — `ProblemDetector.detect(preview: npt.NDArray[np.float32]) -> list[Detection]`, where `Detection` is a problem and a confidence from 0 to 1.
+- [ ] **3.2 Training data and training** — degrade good photos synthetically (exposure, cast, contrast, noise, blur, tilt) so labels come for free; fixed seeds; export to ONNX. Training code and its dependencies stay out of the app.
+- [ ] **3.3 Shared preprocessing** — one function for resizing and normalizing, used by both training and inference, with a test that both give the same output.
+- [ ] **3.4 Local inference** — ONNX Runtime on the CPU, model bundled with the app and loaded once.
+- [ ] **3.5 Advisor** — merges metrics-based and model-based diagnoses, de-duplicates ops, clamps params, falls back to Phase 2 rules if inference fails. Reasons come from plain-language templates.
 
 ```
-(3.1, Plan mode) Read @AGENTS.md and @.cursor/rules/ai.mdc. Design ai/provider.py:
-a VisionProvider Protocol, AdvisorResponse (Pydantic: scene: str, problems: list[str],
-steps: list[Step]) and a FakeProvider returning canned responses for tests.
-Then ai/advisor.py that: downsizes the image to 1024 px, strips metadata, computes metrics,
-calls the provider, validates and clamps steps against core.registry, and falls back to
-analysis.diagnose on any error or timeout. Propose the design before coding.
+(3.1, Plan mode) Read @AGENTS.md and @.cursor/rules/ai.mdc. Design ai/detector.py:
+a ProblemDetector Protocol, Detection (problem, confidence) and a FakeDetector returning
+canned detections for tests. Then ai/advisor.py that: runs the detector and the metrics on the
+preview, merges them into Diagnosis objects, validates and clamps steps against core.registry,
+and falls back to analysis.diagnose on any inference error. Propose the design before coding.
 ```
 
 ```
-(3.2) Implement ai/providers/<provider>.py for VisionProvider using the official Python SDK
-and structured JSON output matching AdvisorResponse's JSON schema. Read the API key from the
-environment. Add a retry with backoff (max 2), a 30 s timeout, and an integration test marked
-@pytest.mark.network that is skipped when the key is missing.
+(3.4) Implement ai/onnx_detector.py for ProblemDetector using ONNX Runtime on the CPU. Load the
+bundled model once and reuse it. Fail with a clear error if the model file is missing or does not
+match its checksum. Add a test that analysis succeeds with sockets disabled.
 ```
 
 ### Phase 4 — AI fixes panel (the core UX)
@@ -279,7 +278,7 @@ Goal: "Analyze" shows what the AI saw and a stack of fix cards the user can togg
 - [ ] **4.3 Scene summary** — short description and detected problems at the top of the panel.
 - [ ] **4.4 Compare** — per-card "show without this fix" and a global before/after split view.
 - [ ] **4.5 Accept/Reset** — accept all, reset one card to AI suggestion, convert AI step to a user step.
-- [ ] **4.6 Refine by chat (stretch)** — a text box ("warmer, keep the sky") that sends the current recipe back to the model for a revision.
+- [ ] **4.6 Refine by chat (stretch)** — a text box ("warmer, keep the sky") that revises the current recipe. Needs a language model that runs locally; drop it if none is practical.
 
 ```
 (4.2, Plan mode) Read @AGENTS.md and @.cursor/rules/ui.mdc. Build ui/panels/ai_fixes.py:
@@ -296,11 +295,11 @@ Goal: fixes that need a model, not a formula, plus local (masked) edits.
 
 **Exit gate:** each model op runs offline through ONNX Runtime, shows progress, and stays adjustable like any other step.
 
-- [ ] **5.1 Model manager** — download models on first use to a cache dir, verify checksums, show progress.
+- [ ] **5.1 Model manager** — optional large models, downloaded only when the user asks (never automatically), with checksums and progress. Nothing about the user's photos is sent.
 - [ ] **5.2 AI denoise** — ONNX denoising model as a registered op with a strength param (blend with original).
 - [ ] **5.3 Upscale** — super-resolution op (e.g. a Real-ESRGAN ONNX export) applied at export time only.
 - [ ] **5.4 Subject/sky masks** — segmentation model producing masks; ops accept an optional `mask` ("brighten subject", "darken sky").
-- [ ] **5.5 Advisor support** — expose masked and model ops in the op schema so the VLM can propose them.
+- [ ] **5.5 Advisor support** — expose masked and model ops in the op schema so the advisor can propose them.
 
 ```
 (5.4, Plan mode) Read @AGENTS.md. Add mask support: core/masks.py producing named masks
@@ -319,7 +318,7 @@ Goal: an app someone else can install and use.
 - [ ] **6.1 Performance pass** — profile (`py-spy`), move hot ops to OpenCV, GPU via OpenCV/ONNX where available.
 - [ ] **6.2 Presets & batch** — save a recipe as a preset; apply analyze + preset to a folder.
 - [ ] **6.3 RAW support** — `rawpy` loader with sensible default demosaic.
-- [ ] **6.4 Settings** — provider choice, API key entry (stored in `keyring`), model cache location, theme.
+- [ ] **6.4 Settings** — model storage location, theme.
 - [ ] **6.5 Packaging** — PyInstaller spec for macOS and Windows, app icon, GitHub release workflow.
 - [ ] **6.6 Docs** — README with screenshots, short user guide, CHANGELOG.
 
@@ -343,16 +342,15 @@ The loop that works best: **Plan → review → Agent → tests → commit**, on
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | Slider lag on large images | Editor feels broken | Downscaled preview, per-step caching, debounce, workers (Phase 1) |
-| VLM returns invalid or extreme params | Bad edits, crashes | Pydantic validation, clamping, rules fallback (3.5) |
-| VLM "sees" problems that aren't there | User distrust | Ground the prompt with metrics; always show the reason; one-click disable |
-| API cost and privacy | Ongoing spend, user concern | Downscale, strip EXIF, cache by hash, local Ollama option |
-| Model files are large | Slow first run, big installer | Download on demand (5.1), not bundled |
+| AI suggests extreme params | Bad edits, crashes | Pydantic validation, clamping, rules fallback (3.5) |
+| AI "sees" problems that aren't there | User distrust | Require a confidence threshold and cross-check with metrics; always show the reason; one-click disable |
+| Local model is less accurate than a cloud model | Missed problems | Phase 2 metrics as a baseline; measure on the fixture set |
+| Model files are large | Slow first run, big installer | Bundle only the small detector (3.4); large models are an explicit download (5.1) |
 | Packaging Qt + OpenCV + ONNX | Release stalls at the end | Do a throwaway PyInstaller build at the end of Phase 1 |
 
 **Open decisions**
 
 - Desktop (PySide6) vs a local web UI (e.g. FastAPI + a JS front end) — this plan assumes desktop.
-- First AI provider: cloud API (better understanding, costs per call) vs local model (free, private, weaker).
 - Licence and whether the project will be public on GitHub.
 
 **Stretch goals**

@@ -1,10 +1,10 @@
 # Development guide
 
-Setup and conventions for working on Photo AI Editor.
+Setup and conventions for working on Chiaro.
 
 ## Prerequisites
 
-- Python 3.12+
+- Python 3.15+
 - [uv](https://docs.astral.sh/uv/)
 - A display for running the app and UI tests (`pytest-qt`)
 
@@ -34,6 +34,22 @@ uv run pre-commit install
 Agent-facing project brief: [AGENTS.md](../AGENTS.md). Longer product roadmap:
 [ROADMAP.md](ROADMAP.md).
 
+## Branching and CI
+
+Integration branch is `develop`. Release branch is `main`.
+
+1. Open feature work from `develop` and merge via PR into `develop`. CI runs on that PR.
+2. When releasing, open a PR from `develop` into `main`. CI runs again on that PR.
+3. After merge, tag the release as `vX.Y.Z` (CI also runs on `v*` tags).
+
+GitHub branch protection on `main` (Settings → Branches / Rulesets):
+
+- Require a pull request before merging
+- Require the CI status check (`check`) to pass
+- Prefer merging only from `develop` (restrict direct pushes to `main`)
+
+Run lint/tests locally before merging into `develop` (`uv run ruff check --fix . && uv run ruff format .`, `uv run ty check`, `uv run pytest -q`).
+
 ## Architecture
 
 Dependency direction is **ui → ai/analysis → core**. `core/` must not import Qt.
@@ -42,10 +58,11 @@ Dependency direction is **ui → ai/analysis → core**. `core/` must not import
 | ----------- | ------------------------------------------------- |
 | `core/`     | Image I/O, ops, Recipe model, registry            |
 | `analysis/` | Deterministic metrics → Diagnosis (placeholder)   |
-| `ai/`       | Vision providers + advisor (placeholder)          |
+| `ai/`       | Local AI detection + advisor (placeholder)        |
 | `ui/`       | Qt widgets; heavy work in `ui/workers.py`         |
 
-Images are float32 NumPy arrays, RGB, range `[0, 1]`, shape `(H, W, 3)`.
+Images are float32 NumPy arrays, RGB, range `[0, 1]`, shape `(H, W, 3)`. Between ops, values
+can exceed 1 so that later ops can recover them; `Renderer` clips the result.
 
 Every op is a pure function `op(img, **params) -> img`, registered in
 `core/registry.py` with param min/max/default/step.
@@ -54,29 +71,37 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 
 **Shipped in the UI**
 
-- Open / Save As for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
-- Fit-to-window preview (`ui/image_view.py`)
-- Background I/O via `QThreadPool` (`ui/workers.py`)
+- Open / Export for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
+- Canvas preview with zoom/pan/before-after (`ui/canvas.py`)
+- Background I/O and preview render via `QThreadPool` (`ui/workers.py`)
 
-**In core, not yet exposed in the UI**
+- Adjust panel with histogram and crop presets (`ui/panels/`, `ui/crop_presets.py`)
+- Undo and redo (`core/history.py`, `ui/editor_session.py`)
+- Saved edits next to the photo (`core/sidecar.py`)
+
+**In core**
 
 - `Recipe` / `Step` / `Param` (`core/recipe.py`)
 - Op registry (`core/registry.py`)
+- `Renderer` for previews and full-size exports (`core/pipeline.py`)
 - Builtin ops: `exposure`, `contrast`, `highlights`, `shadows`, `white_balance`,
   `saturation`, `vibrance`, `sharpen`, `rotate`, `crop`
 
 **Placeholders**
 
 - `ai/` and `analysis/` packages exist but are empty
-- No pipeline renderer, adjustments panel, history, or Analyze UI yet
+- The AI checklist panel (`ui/panels/ai_checklist.py`) is built but hidden, because
+  photo analysis does not exist yet
 
 ## Adding an op
 
 1. Create `src/photoai/core/ops/<name>.py` with a pure function, a `Param` tuple,
    and a `register()` that calls `register_op(...)`. See
    [`exposure.py`](../src/photoai/core/ops/exposure.py) as a template.
-2. Clip output to `[0, 1]`. Do not mutate the input array (return a copy or a new
-   array). Default params should be a no-op.
+2. Clip values below 0, but keep values above 1. Do not mutate the input array (return a copy or a new
+   array). Default params must be a no-op: the renderer skips such steps. If each output
+   pixel depends only on the same input pixel, register the op with `per_pixel=True`, so
+   that full-size renders can run it in strips.
 3. Import and list the op in [`ops/__init__.py`](../src/photoai/core/ops/__init__.py)
    (`_BUILTIN_OPS` and exports). Importing the package registers builtins.
 4. Add a pytest under `tests/core/ops/` using fixtures in `tests/fixtures/images`

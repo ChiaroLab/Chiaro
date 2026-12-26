@@ -1,6 +1,4 @@
-"""Custom exceptions for Photo AI Editor."""
-
-from __future__ import annotations
+"""Custom exceptions for Chiaro."""
 
 
 class PhotoAIError(Exception):
@@ -17,3 +15,7 @@ class UnknownOpError(PhotoAIError):
 
 class UnknownParamError(PhotoAIError):
     """Raised when a step includes a param not declared by the op."""
+
+
+class SidecarError(PhotoAIError):
+    """Raised when a recipe sidecar file cannot be read, validated or written."""

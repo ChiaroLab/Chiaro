@@ -1,0 +1,11 @@
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request a week instead of one per package.
+      python-packages:
+        patterns: ["*"]

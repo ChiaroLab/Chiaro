@@ -3,7 +3,7 @@
 import numpy as np
 import numpy.typing as npt
 
-from photoai.core.ops._color import clip01, luma, soft_shadow_mask
+from photoai.core.ops._color import clip_negative, luma, soft_shadow_mask
 from photoai.core.recipe import Param
 from photoai.core.registry import register_op
 
@@ -21,11 +21,11 @@ def shadows(
     mask = soft_shadow_mask(luma(img))[..., None]
     t = float(amount) / 100.0
     adjusted = img + (0.5 - img) * t * mask
-    return clip01(adjusted.astype(np.float32))
+    return clip_negative(adjusted.astype(np.float32))
 
 
 def register() -> None:
-    register_op("shadows", params=_PARAMS)(shadows)
+    register_op("shadows", params=_PARAMS, per_pixel=True)(shadows)
 
 
 register()

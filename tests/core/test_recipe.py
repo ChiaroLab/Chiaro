@@ -1,7 +1,5 @@
 """Tests for core.recipe models and JSON round-trip."""
 
-from __future__ import annotations
-
 import pytest
 from pydantic import ValidationError
 
@@ -71,7 +69,7 @@ def test_json_round_trip() -> None:
             Step(op="contrast", enabled=False, params={"amount": -20}, source="user"),
         ]
     )
-    restored = Recipe.from_json(recipe.to_json())
+    restored = Recipe.model_validate_json(recipe.model_dump_json())
     assert restored == recipe
     assert restored.steps[0].reason == "Underexposed"
     assert restored.steps[1].enabled is False

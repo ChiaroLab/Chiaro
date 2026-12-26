@@ -1,7 +1,5 @@
 """Editable recipe of non-destructive image operations."""
 
-from __future__ import annotations
-
 from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
@@ -16,6 +14,7 @@ class Param(BaseModel):
     default: float
     step: float = 1.0
     label: str
+    is_pixel_length: bool = False  # full-resolution pixels; previews scale it down
 
     @model_validator(mode="after")
     def _check_bounds(self) -> Self:
@@ -45,12 +44,3 @@ class Recipe(BaseModel):
     """Ordered list of steps rendered by the pipeline."""
 
     steps: list[Step] = Field(default_factory=list)
-
-    def to_json(self) -> str:
-        """Serialize to a JSON string."""
-        return self.model_dump_json()
-
-    @classmethod
-    def from_json(cls, data: str) -> Recipe:
-        """Deserialize from a JSON string."""
-        return cls.model_validate_json(data)

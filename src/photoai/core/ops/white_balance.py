@@ -3,7 +3,7 @@
 import numpy as np
 import numpy.typing as npt
 
-from photoai.core.ops._color import clip01, luma
+from photoai.core.ops._color import clip_negative, luma
 from photoai.core.recipe import Param
 from photoai.core.registry import register_op
 
@@ -37,11 +37,11 @@ def white_balance(
     y0 = luma(img)
     y1 = luma(out)
     scale = np.divide(y0, y1, out=np.ones_like(y0), where=y1 > 1e-6)[..., None]
-    return clip01(out * scale.astype(np.float32))
+    return clip_negative(out * scale.astype(np.float32))
 
 
 def register() -> None:
-    register_op("white_balance", params=_PARAMS)(white_balance)
+    register_op("white_balance", params=_PARAMS, per_pixel=True)(white_balance)
 
 
 register()

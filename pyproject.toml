@@ -1,15 +1,15 @@
 [project]
-name = "ai-photo-editor"
+name = "chiaro"
 version = "0.1.0"
-description = "Desktop photo editor with an AI advisor that proposes editable fix recipes"
+description = "Local-only desktop photo editor with non-destructive edits"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 dependencies = [
     "numpy",
     "opencv-python-headless",
     "pillow",
     "pydantic",
-    "pyside6",
+    "pyside6-essentials",
 ]
 
 [project.scripts]
@@ -32,7 +32,7 @@ build-backend = "hatchling.build"
 packages = ["src/photoai"]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py315"
 line-length = 100
 indent-width = 4
 
@@ -85,7 +85,7 @@ line-ending = "lf"
 include = ["src"]
 
 [tool.ty.environment]
-python-version = "3.12"
+python-version = "3.15"
 python = ".venv"
 
 [tool.pytest.ini_options]

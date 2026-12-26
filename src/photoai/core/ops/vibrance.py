@@ -1,9 +1,10 @@
 """Vibrance: saturation biased toward low-chroma pixels."""
 
+import cv2
 import numpy as np
 import numpy.typing as npt
 
-from photoai.core.ops._color import clip01, luma
+from photoai.core.ops._color import clip_negative, luma
 from photoai.core.recipe import Param
 from photoai.core.registry import register_op
 
@@ -19,15 +20,16 @@ def vibrance(
     if amount == 0.0:
         return img.copy()
     y = luma(img)[..., None]
-    chroma = np.sqrt(((img - y) ** 2).sum(axis=-1, keepdims=True)).astype(np.float32)
+    chroma = np.sqrt(((img - y) ** 2).sum(axis=-1)).astype(np.float32, copy=False)
     sat = np.clip(chroma / 0.5, 0.0, 1.0)
-    weight = (1.0 - sat) ** 1.2
+    # Several times faster than NumPy's power operator.
+    weight = np.asarray(cv2.pow(1.0 - sat, 1.2), dtype=np.float32)[..., None]
     factor = 1.0 + (float(amount) / 100.0) * weight
-    return clip01(y + (img - y) * factor)
+    return clip_negative(y + (img - y) * factor)
 
 
 def register() -> None:
-    register_op("vibrance", params=_PARAMS)(vibrance)
+    register_op("vibrance", params=_PARAMS, per_pixel=True)(vibrance)
 
 
 register()

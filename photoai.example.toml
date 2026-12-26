@@ -1,0 +1,11 @@
+# Developer overrides for Chiaro.
+# Copy to photoai.toml in the process working directory (gitignored), or set
+# PHOTOAI_CONFIG=/path/to/file.toml
+#
+# Log level can also be overridden with PHOTOAI_LOG_LEVEL=DEBUG|INFO|WARNING|ERROR
+
+[logging]
+level = "INFO"
+
+[pipeline]
+preview_long_edge = 1600

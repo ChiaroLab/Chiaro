@@ -3,7 +3,6 @@
 import numpy as np
 import numpy.typing as npt
 
-from photoai.core.ops._color import clip01
 from photoai.core.recipe import Param
 from photoai.core.registry import register_op
 
@@ -18,11 +17,11 @@ def exposure(
     """Multiply by ``2**ev``. Default ``ev=0`` is a no-op."""
     if ev == 0.0:
         return img.copy()
-    return clip01(img * np.float32(2.0**ev))
+    return img * np.float32(2.0**ev)
 
 
 def register() -> None:
-    register_op("exposure", params=_PARAMS)(exposure)
+    register_op("exposure", params=_PARAMS, per_pixel=True)(exposure)
 
 
 register()

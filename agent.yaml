@@ -1,0 +1,7 @@
+name: coding_agent
+instructions: AGENTS.md
+executor:
+  harness: claude-sdk
+os_env:
+  type: caller_process
+  cwd: .
