@@ -9,6 +9,9 @@ import numpy.typing as npt
 
 from photoai.core.ops._color import luma
 
+# The size the diagnosis limits were tuned at.
+ANALYSIS_LONG_EDGE_PX: Final = 1600
+
 _CLIPPED_BLACK: Final = 0.01
 _CLIPPED_WHITE: Final = 0.99
 _MIN_LUMA_VARIANCE: Final = 1e-8  # below this the image has no detail to judge
@@ -65,7 +68,8 @@ _NO_TILT: Final = _Tilt(0.0, 0.0, 0.0)
 def compute_metrics(preview: npt.NDArray[np.float32]) -> ImageMetrics:
     """Measure an RGB image in [0, 1].
 
-    Sharpness, noise and tilt depend on the resolution, so pass the preview-sized image.
+    Sharpness, noise and tilt depend on the resolution, so pass an image whose long edge is
+    ``ANALYSIS_LONG_EDGE_PX``, or a smaller photo as it is.
     """
     if preview.ndim != 3 or preview.shape[2] != 3 or preview.size == 0:
         msg = f"Expected a non-empty HxWx3 RGB array, got shape {preview.shape}"

@@ -23,6 +23,7 @@ THRESHOLDS: Final[dict[str, float]] = {
     "bright_mean_limit": 0.75,
     "bright_mean_severe": 0.95,
     "bright_mean_target": 0.5,
+    "bright_ev_min_change": 0.1,  # one step of the slider; less would not be visible
     # Pure white holds no detail to recover, so darkening it further only turns it gray.
     "white_after_fix_min": 0.85,
     "highlights_per_clipped_share": -200.0,
@@ -44,7 +45,7 @@ THRESHOLDS: Final[dict[str, float]] = {
     "sharpness_min_luma_std": 0.02,
     "sharpen_amount_mild": 50.0,
     "sharpen_amount_severe": 150.0,
-    "sharpen_radius_px": 2.0,
+    "sharpen_radius_px": 2.0,  # in the analyzed preview
     "tilt_degrees_limit": 1.0,
     "tilt_degrees_severe": 10.0,
     "tilt_degrees_max": 15.0,  # steeper lines are more likely a slope or a deliberate angle
@@ -77,15 +78,18 @@ class Diagnosis:
     suggested_steps: list[Step]
 
 
-def diagnose(metrics: ImageMetrics) -> list[Diagnosis]:
-    """Return the problems found, in a fixed order; empty for a good photo."""
+def diagnose(metrics: ImageMetrics, *, preview_scale: float = 1.0) -> list[Diagnosis]:
+    """Return the problems found, in a fixed order; empty for a good photo.
+
+    ``preview_scale`` is the size of the measured image relative to the full photo.
+    """
+    exposure_problem = _underexposed(metrics) or _overexposed(metrics)
     found = (
-        _underexposed(metrics),
-        _overexposed(metrics),
-        _low_contrast(metrics),
+        exposure_problem,
+        _low_contrast(metrics, exposure_problem),
         _color_cast(metrics),
         _noise(metrics),
-        _blur(metrics),
+        _blur(metrics, preview_scale),
         _tilt(metrics),
     )
     return [diagnosis for diagnosis in found if diagnosis is not None]
@@ -111,10 +115,9 @@ def _overexposed(metrics: ImageMetrics) -> Diagnosis | None:
     ):
         return None
     # Both steps dim pure white, so using them together would turn it gray.
-    if metrics.mean_luma > THRESHOLDS["bright_mean_target"]:
-        step = _step(
-            "exposure", "The photo looks too bright, so this darkens it.", ev=_bright_ev(metrics)
-        )
+    ev = _bright_ev(metrics)
+    if ev <= -THRESHOLDS["bright_ev_min_change"]:
+        step = _step("exposure", "The photo looks too bright, so this darkens it.", ev=ev)
     else:
         amount = THRESHOLDS["highlights_per_clipped_share"] * metrics.clipped_highlights
         step = _step(
@@ -133,10 +136,19 @@ def _overexposed(metrics: ImageMetrics) -> Diagnosis | None:
     )
 
 
-def _low_contrast(metrics: ImageMetrics) -> Diagnosis | None:
-    # Brightening a dark photo also spreads its tones, so judge what is left after that fix.
-    exposure_gain = 2.0 ** _dark_ev(metrics) if _is_dark(metrics) else 1.0
-    spread = metrics.luma_spread * exposure_gain
+def _suggested_exposure_gain(exposure_problem: Diagnosis | None) -> float:
+    if exposure_problem is None:
+        return 1.0
+    evs = [step.params["ev"] for step in exposure_problem.suggested_steps if step.op == "exposure"]
+    return 2.0 ** sum(evs)
+
+
+def _low_contrast(metrics: ImageMetrics, exposure_problem: Diagnosis | None) -> Diagnosis | None:
+    spread = metrics.luma_spread
+    # The exposure fix stretches or squeezes the tones, so judge what is left after it. With large
+    # white areas, more contrast would only undo the darkening.
+    if metrics.clipped_highlights <= THRESHOLDS["bright_clipped_limit"]:
+        spread *= _suggested_exposure_gain(exposure_problem)
     if spread >= THRESHOLDS["spread_limit"]:
         return None
     missing_gain = THRESHOLDS["spread_target"] / max(spread, _MIN_LUMA) - 1.0
@@ -173,7 +185,11 @@ def _color_cast(metrics: ImageMetrics) -> Diagnosis | None:
         severity=severity,
         evidence=_evidence(metrics, "cast_a", "cast_b"),
         suggested_steps=_steps(
-            _step("white_balance", "The photo has a color tint, so this neutralizes it.", **params)
+            _step(
+                "white_balance",
+                "The photo may have a color tint. Skip this if the color is real.",
+                **params,
+            )
         ),
     )
 
@@ -189,7 +205,7 @@ def _noise(metrics: ImageMetrics) -> Diagnosis | None:
     )
 
 
-def _blur(metrics: ImageMetrics) -> Diagnosis | None:
+def _blur(metrics: ImageMetrics, preview_scale: float) -> Diagnosis | None:
     if (
         metrics.sharpness >= THRESHOLDS["sharpness_limit"]
         or metrics.luma_std < THRESHOLDS["sharpness_min_luma_std"]
@@ -206,7 +222,7 @@ def _blur(metrics: ImageMetrics) -> Diagnosis | None:
                 "sharpen",
                 "The photo looks soft, so this sharpens its edges.",
                 amount=mild + severity * (severe - mild),
-                radius=THRESHOLDS["sharpen_radius_px"],
+                radius=THRESHOLDS["sharpen_radius_px"] / preview_scale,
             )
         ),
     )

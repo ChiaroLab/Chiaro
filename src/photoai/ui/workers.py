@@ -9,7 +9,7 @@ from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 from PySide6.QtGui import QImage
 
 from photoai.analysis.diagnose import diagnose
-from photoai.analysis.metrics import compute_metrics
+from photoai.analysis.metrics import ANALYSIS_LONG_EDGE_PX, compute_metrics
 from photoai.core.image_io import ImageData, MetadataPolicy, load, save, to_uint8
 from photoai.core.pipeline import Renderer, downscale_for_preview
 from photoai.core.recipe import Recipe
@@ -173,7 +173,7 @@ class RenderPreviewJob(QRunnable):
 
 
 class AnalyzeJob(QRunnable):
-    """Diagnose the unedited photo at preview size on a worker thread."""
+    """Diagnose the unedited photo at a fixed, reduced size on a worker thread."""
 
     def __init__(self, image: ImageData) -> None:
         super().__init__()
@@ -183,7 +183,10 @@ class AnalyzeJob(QRunnable):
     @Slot()
     def run(self) -> None:
         try:
-            diagnoses = diagnose(compute_metrics(downscale_for_preview(self.image.pixels)))
+            pixels = self.image.pixels
+            preview = downscale_for_preview(pixels, ANALYSIS_LONG_EDGE_PX)
+            preview_scale = max(preview.shape[:2]) / max(pixels.shape[:2])
+            diagnoses = diagnose(compute_metrics(preview), preview_scale=preview_scale)
         except Exception as exc:  # noqa: BLE001 — surface any analysis failure to UI
             logger.exception("AnalyzeJob failed")
             self.signals.error.emit(str(exc))

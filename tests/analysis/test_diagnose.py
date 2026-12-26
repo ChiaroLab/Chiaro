@@ -35,6 +35,8 @@ HEALTHY = ImageMetrics(
     tilt_agreement=0.0,
 )
 DARK = replace(HEALTHY, mean_luma=0.1, p95_luma=0.2, luma_spread=0.18)
+# Its tones stay far enough apart after darkening.
+BRIGHT = replace(HEALTHY, mean_luma=0.8, luma_spread=0.75)
 LEVEL_LINES = replace(HEALTHY, tilt_line_length=2.0, tilt_agreement=0.8)
 
 ONE_PROBLEM_EACH = {
@@ -82,7 +84,7 @@ def test_each_problem_is_diagnosed_on_its_own(problem: Problem) -> None:
             replace(DARK, p95_luma=0.51, luma_spread=0.45),
         ),
         (replace(HEALTHY, clipped_highlights=0.06), replace(HEALTHY, clipped_highlights=0.04)),
-        (replace(HEALTHY, mean_luma=0.76), replace(HEALTHY, mean_luma=0.74)),
+        (replace(BRIGHT, mean_luma=0.76), replace(BRIGHT, mean_luma=0.74)),
         (replace(HEALTHY, luma_spread=0.39), replace(HEALTHY, luma_spread=0.41)),
         (replace(HEALTHY, cast_b=-5.1), replace(HEALTHY, cast_b=-4.9)),
         (replace(HEALTHY, cast_b=18.1), replace(HEALTHY, cast_b=17.9)),
@@ -143,6 +145,25 @@ def test_flat_tones_that_exposure_will_stretch_are_not_low_contrast() -> None:
     assert Problem.LOW_CONTRAST in _problems(replace(DARK, luma_spread=0.05))
 
 
+def test_a_very_dark_photo_that_stays_flat_after_brightening_is_low_contrast() -> None:
+    metrics = replace(DARK, mean_luma=0.02, p95_luma=0.04, luma_spread=0.035)
+
+    assert _problems(metrics) == [Problem.UNDEREXPOSED, Problem.LOW_CONTRAST]
+
+
+def test_a_bright_photo_that_darkening_makes_flat_is_low_contrast() -> None:
+    metrics = replace(HEALTHY, mean_luma=0.85, luma_spread=0.5)
+
+    assert _problems(metrics) == [Problem.OVEREXPOSED, Problem.LOW_CONTRAST]
+
+
+def test_clipping_is_softened_when_darkening_would_barely_show() -> None:
+    fix = _fix_params(replace(HEALTHY, mean_luma=0.51, clipped_highlights=0.2))
+
+    assert list(fix) == ["highlights"]
+    assert fix["highlights"]["amount"] == pytest.approx(-33.0)
+
+
 def test_blown_highlights_in_a_dark_photo_are_not_darkened_further() -> None:
     fix = _fix_params(replace(HEALTHY, mean_luma=0.4, clipped_highlights=0.1))
 
@@ -151,7 +172,7 @@ def test_blown_highlights_in_a_dark_photo_are_not_darkened_further() -> None:
 
 
 def test_a_bright_photo_without_clipping_only_needs_exposure() -> None:
-    fix = _fix_params(replace(HEALTHY, mean_luma=0.8))
+    fix = _fix_params(BRIGHT)
 
     assert list(fix) == ["exposure"]
     assert 0.8 * 2 ** fix["exposure"]["ev"] == pytest.approx(0.5)
@@ -159,8 +180,7 @@ def test_a_bright_photo_without_clipping_only_needs_exposure() -> None:
 
 def test_the_more_is_pure_white_the_less_a_bright_photo_is_darkened() -> None:
     white_after_fix = [
-        2
-        ** _fix_params(replace(HEALTHY, mean_luma=0.8, clipped_highlights=share))["exposure"]["ev"]
+        2 ** _fix_params(replace(BRIGHT, clipped_highlights=share))["exposure"]["ev"]
         for share in (0.0, 0.02, 0.05, 0.5)
     ]
 
@@ -214,6 +234,15 @@ def test_blurrier_photos_get_more_sharpening() -> None:
     severe = _fix_params(replace(HEALTHY, sharpness=0.002))["sharpen"]["amount"]
 
     assert 0 < mild < severe
+
+
+@pytest.mark.parametrize(("preview_scale", "radius"), [(1.0, 2.0), (0.5, 4.0), (0.01, 10.0)])
+def test_sharpening_is_as_wide_as_the_blur_seen_in_the_preview(
+    preview_scale: float, radius: float
+) -> None:
+    (diagnosis,) = diagnose(ONE_PROBLEM_EACH[Problem.BLUR], preview_scale=preview_scale)
+
+    assert diagnosis.suggested_steps[0].params["radius"] == pytest.approx(radius)
 
 
 def test_an_image_without_detail_is_not_blurry() -> None:
@@ -326,6 +355,19 @@ def test_blown_out_areas_of_sample_photos_stay_bright(name: str) -> None:
 @pytest.mark.parametrize("name", ["04_low_contrast", "04_low_contrast_1"])
 def test_suggested_steps_raise_contrast(name: str) -> None:
     assert _metrics_after_fix(name).luma_spread > 1.1 * _fixture_metrics(name).luma_spread
+
+
+def test_suggested_steps_visibly_sharpen_a_large_photo() -> None:
+    photo = load(FIXTURES / "07_blurry.jpg").pixels
+    before = _fixture_metrics("07_blurry")
+    preview_scale = max(_preview("07_blurry").shape) / max(photo.shape)
+    steps = [
+        step for d in diagnose(before, preview_scale=preview_scale) for step in d.suggested_steps
+    ]
+
+    fixed = Renderer().render(photo, Recipe(steps=steps), preview=False)
+
+    assert compute_metrics(downscale_for_preview(fixed)).sharpness > 3 * before.sharpness
 
 
 @pytest.mark.parametrize("angle", [-4.0, 4.0])
