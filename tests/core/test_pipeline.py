@@ -72,6 +72,12 @@ def test_disabled_steps_are_skipped(sample_img: npt.NDArray[np.float32]) -> None
     assert np.allclose(out, expected, atol=1e-5)
 
 
+def test_downscaling_to_an_explicit_size_ignores_the_configured_one() -> None:
+    img = np.zeros((300, 600, 3), dtype=np.float32)
+
+    assert downscale_for_preview(img, long_edge=200).shape == (100, 200, 3)
+
+
 def test_preview_downscales_long_edge() -> None:
     img = np.zeros((2000, 3000, 3), dtype=np.float32)
     img[:, :, 0] = 0.25
@@ -273,7 +279,7 @@ def textured_img() -> npt.NDArray[np.float32]:
     return cv2.normalize(texture, None, 0.0, 1.0, cv2.NORM_MINMAX)
 
 
-@pytest.mark.parametrize("radius", [0.5, 1.0, 3.0])
+@pytest.mark.parametrize("radius", [0.5, 1.0, 3.0, 10.0])
 def test_sharpened_preview_matches_the_full_render(
     textured_img: npt.NDArray[np.float32], radius: float
 ) -> None:

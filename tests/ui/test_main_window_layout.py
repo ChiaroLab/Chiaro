@@ -111,16 +111,6 @@ def test_single_top_bar_replaces_menus_toolbars_and_dock(qtbot: QtBot, window: M
     assert window._adjustments_panel.isVisible()
 
 
-def test_checklist_stays_hidden_while_analysis_is_unavailable(
-    qtbot: QtBot, window: MainWindow
-) -> None:
-    assert not window._checklist.isVisible()
-
-    window.set_image(_image(24, 16))
-
-    assert not window._checklist.isVisible()
-
-
 def test_shortcuts_survive_without_a_menu_bar(qtbot: QtBot, window: MainWindow) -> None:
 
     shortcuts = {action.shortcut().toString() for action in window.actions()}
@@ -140,7 +130,7 @@ def test_empty_window_shows_the_drop_zone(qtbot: QtBot, window: MainWindow) -> N
     assert window._checklist.state() is ChecklistState.EMPTY
     assert not window._adjustments_panel.slider_for("exposure", "ev").isEnabled()
     analyze = next(b for b in window.findChildren(QPushButton) if b.text() == "Analyze photo")
-    assert not analyze.isEnabled()
+    assert not analyze.isVisible()
 
 
 def test_setting_an_image_switches_to_the_canvas(qtbot: QtBot, window: MainWindow) -> None:

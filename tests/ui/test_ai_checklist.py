@@ -8,7 +8,6 @@ from pytestqt.qtbot import QtBot
 from photoai.core.recipe import Step
 from photoai.exceptions import UnknownOpError
 from photoai.ui.panels.ai_checklist import PANEL_WIDTH, AiChecklistPanel, ChecklistState
-from photoai.ui.widgets.buttons import NOT_AVAILABLE_TOOLTIP
 from photoai.ui.widgets.check_toggle import CheckToggle
 from photoai.ui.widgets.slider import LabeledSlider
 
@@ -85,20 +84,6 @@ def test_loaded_state_offers_analyze(qtbot: QtBot) -> None:
         analyze.click()
 
 
-def test_analyze_can_be_marked_unavailable(qtbot: QtBot) -> None:
-    panel = _panel(qtbot)
-    panel.set_state(ChecklistState.LOADED)
-    analyze = _button(panel, "Analyze photo")
-
-    panel.set_analyze_available(False)
-    assert not analyze.isEnabled()
-    assert analyze.toolTip() == NOT_AVAILABLE_TOOLTIP
-
-    panel.set_analyze_available(True)
-    assert analyze.isEnabled()
-    assert analyze.toolTip() == ""
-
-
 def test_analyzing_state_shows_progress_and_cancel(qtbot: QtBot) -> None:
     panel = _panel(qtbot)
 
@@ -136,7 +121,7 @@ def test_results_build_one_row_per_step(qtbot: QtBot) -> None:
     assert "The horizon dips left." in texts
     assert "3 of 4 fixes on" in texts
     assert "3/4" in texts
-    assert {"On", "Skipped"} <= texts
+    assert {"On", "Off"} <= texts
     assert _button(panel, "Apply all").isVisible()
     assert [toggle.isChecked() for toggle in _fix_toggles(panel)] == [True, True, True, False]
 
@@ -163,6 +148,31 @@ def test_set_fix_enabled_is_silent(qtbot: QtBot) -> None:
 
     assert panel.enabled_fix_count() == 2
     assert not _fix_toggles(panel)[0].isChecked()
+
+
+def test_showing_fix_values_moves_the_sliders_silently(qtbot: QtBot) -> None:
+    panel = _panel(qtbot, with_results=True)
+    panel.select_fix(1)
+    next(
+        b for b in panel.findChildren(QPushButton) if b.text() == "Fine-tune" and b.isVisible()
+    ).click()
+
+    with (
+        qtbot.assertNotEmitted(panel.strength_changed),
+        qtbot.assertNotEmitted(panel.fix_param_changed),
+    ):
+        panel.show_fix_values(1, {"temperature": 11, "tint": 3}, strength_percent=50)
+
+    assert [slider.value() for slider in _visible_sliders(panel)] == [50, 11, 3]
+
+
+def test_dragging_a_fix_slider_reports_its_start_and_end(qtbot: QtBot) -> None:
+    slider = _visible_sliders(panel := _panel(qtbot, with_results=True))[0].slider
+
+    with qtbot.waitSignal(panel.edit_started):
+        slider.setSliderDown(True)
+    with qtbot.waitSignal(panel.edit_finished):
+        slider.setSliderDown(False)
 
 
 def test_first_fix_starts_expanded_with_a_strength_slider(qtbot: QtBot) -> None:
@@ -257,7 +267,8 @@ def test_results_without_fixes_select_nothing(qtbot: QtBot) -> None:
 
     assert panel.fix_count() == 0
     assert panel.selected_fix() is None
-    assert "0 of 0 fixes on" in _visible_texts(panel)
+    assert "0 of 0 fixes on" not in _visible_texts(panel)
+    assert not _button(panel, "Apply all").isVisible()
 
 
 def test_unknown_op_raises_and_keeps_existing_rows(qtbot: QtBot) -> None:

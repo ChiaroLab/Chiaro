@@ -12,6 +12,7 @@ from pytestqt.qtbot import QtBot
 
 from photoai.core.image_io import ImageData, load
 from photoai.core.pipeline import Renderer
+from photoai.core.recipe import Step
 from photoai.ui import workers
 from photoai.ui.editor_session import EditorSession
 
@@ -284,3 +285,34 @@ def test_full_render_finishing_after_the_session_is_deleted_is_ignored(qtbot: Qt
         qtbot.wait(50)  # deliver the finished signal
 
     assert exceptions == []
+
+
+def test_replacing_steps_is_one_undo_step_and_keeps_the_others(qtbot: QtBot) -> None:
+    session = EditorSession()
+    session.set_param("saturation", "amount", 10.0)
+    order = [step.op for step in session.recipe.steps]
+
+    session.replace_steps(
+        [
+            Step(op="contrast", params={"amount": 500.0}, source="ai"),
+            Step(op="exposure", params={"ev": 1.0}, source="ai"),
+        ]
+    )
+
+    by_op = {step.op: step for step in session.recipe.steps}
+    assert [step.op for step in session.recipe.steps] == order
+    assert by_op["exposure"].params == {"ev": 1.0}
+    assert by_op["exposure"].source == "ai"
+    assert by_op["contrast"].params == {"amount": 100.0}  # clamped
+    assert by_op["saturation"].params == {"amount": 10.0}
+
+    session.undo()
+    by_op = {step.op: step for step in session.recipe.steps}
+    assert by_op["exposure"].params == {"ev": 0.0}
+    assert by_op["contrast"].params == {"amount": 0.0}
+    assert by_op["saturation"].params == {"amount": 10.0}
+
+
+def test_replacing_a_step_that_is_not_in_the_recipe_raises(qtbot: QtBot) -> None:
+    with pytest.raises(KeyError, match="no_such_op"):
+        EditorSession().replace_steps([Step(op="no_such_op")])

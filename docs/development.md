@@ -57,7 +57,7 @@ Dependency direction is **ui → ai/analysis → core**. `core/` must not import
 | Package     | Role                                              |
 | ----------- | ------------------------------------------------- |
 | `core/`     | Image I/O, ops, Recipe model, registry            |
-| `analysis/` | Deterministic metrics → Diagnosis (placeholder)   |
+| `analysis/` | Deterministic metrics → Diagnosis                 |
 | `ai/`       | Local AI detection + advisor (placeholder)        |
 | `ui/`       | Qt widgets; heavy work in `ui/workers.py`         |
 
@@ -73,11 +73,13 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 
 - Open / Export for JPEG, PNG, TIFF (`core/image_io.py`, `ui/main_window.py`)
 - Canvas preview with zoom/pan/before-after (`ui/canvas.py`)
-- Background I/O and preview render via `QThreadPool` (`ui/workers.py`)
+- Background I/O, preview render and photo analysis via `QThreadPool` (`ui/workers.py`)
 
 - Adjust panel with histogram and crop presets (`ui/panels/`, `ui/crop_presets.py`)
 - Undo and redo (`core/history.py`, `ui/editor_session.py`)
 - Saved edits next to the photo (`core/sidecar.py`)
+- AI checklist: photo analysis with fixes to switch on, tune or undo
+  (`ui/panels/ai_checklist.py`, `ui/fix_suggestions.py`)
 
 **In core**
 
@@ -87,11 +89,16 @@ Every op is a pure function `op(img, **params) -> img`, registered in
 - Builtin ops: `exposure`, `contrast`, `highlights`, `shadows`, `white_balance`,
   `saturation`, `vibrance`, `sharpen`, `rotate`, `crop`
 
+**In analysis**
+
+- `compute_metrics`: brightness, clipping, contrast, color, sharpness, noise and tilt of a
+  preview-sized image (`analysis/metrics.py`)
+- `diagnose`: problems with suggested steps; its limits are in `THRESHOLDS`
+  (`analysis/diagnose.py`)
+
 **Placeholders**
 
-- `ai/` and `analysis/` packages exist but are empty
-- The AI checklist panel (`ui/panels/ai_checklist.py`) is built but hidden, because
-  photo analysis does not exist yet
+- The `ai/` package exists but is empty
 
 ## Adding an op
 

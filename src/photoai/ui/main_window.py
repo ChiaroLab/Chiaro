@@ -1,6 +1,7 @@
 """Main application window: top bar, AI checklist, canvas, Adjust panel and status bar."""
 
 import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import (
 
 from photoai.core.image_io import SUPPORTED_SUFFIXES, ImageData, LoadLoss
 from photoai.core.ops.rotate import rotated_size
-from photoai.core.recipe import Recipe
+from photoai.core.recipe import Recipe, Step
 from photoai.core.sidecar import load_recipe, save_recipe
 from photoai.exceptions import SidecarError
 from photoai.log import get_logger
@@ -36,6 +37,7 @@ from photoai.ui.crop_presets import CROP_PRESETS, DEFAULT_CROP_PRESET, centered_
 from photoai.ui.editor_session import EditorSession
 from photoai.ui.empty_state import DropZone
 from photoai.ui.export_dialog import ExportDialog, ExportOptions
+from photoai.ui.fix_suggestions import FixSuggestions
 from photoai.ui.panels.adjustments import AdjustmentsPanel, AdjustRail
 from photoai.ui.panels.ai_checklist import AiChecklistPanel, ChecklistState
 from photoai.ui.theme import set_style_property
@@ -88,9 +90,7 @@ class MainWindow(QMainWindow):
         self._view = Canvas()
         self._drop_zone = DropZone(_FORMAT_NAMES)
         self._checklist = AiChecklistPanel()
-        # There is no advisor to run yet (roadmap phases 2-4), so the panel stays hidden.
-        self._checklist.set_analyze_available(False)
-        self._checklist.hide()
+        self._fix_suggestions = FixSuggestions(self._checklist, self._session, self._pool, self)
         self._adjustments_panel = AdjustmentsPanel()
         self._adjust_rail = AdjustRail()
         self._adjust_rail.hide()
@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
         logger.info("set_image shape=%s", data.pixels.shape)
         self._image = data
         self._image_path = path
+        self._fix_suggestions.set_image(data)
         self._session.set_source(data)
         notices = [_LOSS_MESSAGES[loss] for loss in data.losses]
         if self._restore_saved_recipe(path, notices):
@@ -346,6 +347,10 @@ class MainWindow(QMainWindow):
         self._drop_zone.open_requested.connect(self.open_image)
         self._checklist.open_requested.connect(self.open_image)
         self._checklist.fixes_on_changed.connect(self._on_fixes_on_changed)
+        self._checklist.edit_started.connect(self._session.begin_edit)
+        self._checklist.edit_finished.connect(self._session.end_edit)
+        self._fix_suggestions.steps_requested.connect(self._apply_steps)
+        self._fix_suggestions.error.connect(self._on_analysis_error)
 
     def _set_photo_loaded(self, loaded: bool) -> None:
         self._canvas_stack.setCurrentWidget(self._view if loaded else self._drop_zone)
@@ -383,10 +388,20 @@ class MainWindow(QMainWindow):
     def _on_param_changed(self, op: str, name: str, value: float) -> None:
         with self._session.edit_group():
             self._session.set_param(op, name, value)
-            preset = self._adjustments_panel.crop_preset()
-            if op == _ROTATE_OP and preset != DEFAULT_CROP_PRESET:
-                # Rotating changes the frame's shape, which the preset's rectangle depends on.
-                self._apply_crop_preset(preset)
+            if op == _ROTATE_OP:
+                self._refit_crop_preset()
+
+    def _apply_steps(self, steps: Sequence[Step]) -> None:
+        with self._session.edit_group():
+            self._session.replace_steps(steps)
+            if any(step.op == _ROTATE_OP for step in steps):
+                self._refit_crop_preset()
+
+    def _refit_crop_preset(self) -> None:
+        """Recompute the crop; rotating changes the frame's shape, which its preset depends on."""
+        preset = self._adjustments_panel.crop_preset()
+        if preset != DEFAULT_CROP_PRESET:
+            self._apply_crop_preset(preset)
 
     def _step_params(self, op: str) -> dict[str, float]:
         return next(step.params for step in self._session.recipe.steps if step.op == op)
@@ -501,6 +516,9 @@ class MainWindow(QMainWindow):
     def _on_preview_error(self, message: str) -> None:
         logger.error("Preview error: %s", message)
         QMessageBox.critical(self, "Preview Error", message)
+
+    def _on_analysis_error(self, message: str) -> None:
+        QMessageBox.critical(self, "Analysis Error", message)
 
     def _on_zoom_changed(self, scale: float) -> None:
         self._top_bar.set_zoom(scale, fitted=self._view.is_fitted())
