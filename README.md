@@ -34,3 +34,17 @@ uv run photoai
 - [Tutorial](docs/tutorials/edit-your-first-photo.md) — edit your first photo, step by step
 - [User guide](docs/user-guide.md) — how-to guides, controls and shortcuts
 - [Development guide](docs/development.md) — setup, architecture, and contributing
+
+## License
+
+Copyright (C) 2026 Tommaso Ferrario
+
+Chiaro is free software, licensed under the [GNU General Public License](LICENSE),
+version 3 or (at your option) any later version. It comes with no warranty.
+
+The bundled Figtree fonts are licensed separately under the
+[SIL Open Font License 1.1](src/photoai/ui/assets/fonts/OFL.txt).
+
+The sample photos in [tests/fixtures/images](tests/fixtures/images/README.md), also shown in
+the documentation screenshots, come from Pexels and are used under the
+[Pexels License](https://www.pexels.com/license/), not the GPL.
