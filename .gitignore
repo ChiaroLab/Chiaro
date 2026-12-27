@@ -152,6 +152,9 @@ activemq-data/
 # Local developer config (see photoai.example.toml)
 photoai.toml
 
+# Local MCP servers: the addresses are specific to one machine
+.mcp.json
+
 # Environments
 .env
 .envrc
