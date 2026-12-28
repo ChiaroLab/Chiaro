@@ -15,6 +15,11 @@ _PARAMS = (Param(name="angle", min=-180, max=180, default=0, step=0.1, label="St
 _SIZE_TOLERANCE_PX = 1e-6
 
 
+def nearest_quarter_turn(angle: float) -> float:
+    """Return the multiple of 90 degrees closest to ``angle``."""
+    return 90.0 * round(angle / 90.0)
+
+
 def rotated_size(width: int, height: int, angle: float) -> tuple[int, int]:
     """Return the (width, height) ``rotate`` gives a photo of this size.
 

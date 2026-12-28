@@ -28,19 +28,24 @@ _MAX_STRIP_THREADS: Final = 4
 Fingerprint = tuple[str, bool, tuple[tuple[str, float], ...]]
 
 
-def downscale_for_preview(img: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
-    """Return a float32 RGB copy with long edge at most the configured preview size."""
+def downscale_for_preview(
+    img: npt.NDArray[np.float32], long_edge: int | None = None
+) -> npt.NDArray[np.float32]:
+    """Return a float32 RGB copy with long edge at most ``long_edge``.
+
+    Without ``long_edge``, the configured preview size applies.
+    """
     if img.ndim != 3 or img.shape[2] != 3:
         msg = f"Expected HxWx3 RGB array, got shape {img.shape}"
         raise ValueError(msg)
 
-    preview_long_edge = get_config().pipeline.preview_long_edge
+    if long_edge is None:
+        long_edge = get_config().pipeline.preview_long_edge
     height, width = img.shape[:2]
-    long_edge = max(height, width)
-    if long_edge <= preview_long_edge:
+    if max(height, width) <= long_edge:
         return np.array(img, dtype=np.float32, copy=True)
 
-    scale = preview_long_edge / float(long_edge)
+    scale = long_edge / float(max(height, width))
     new_w = max(1, int(round(width * scale)))
     new_h = max(1, int(round(height * scale)))
     resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)

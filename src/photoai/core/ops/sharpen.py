@@ -16,7 +16,7 @@ _PARAMS = (
     Param(
         name="radius",
         min=0.5,
-        max=3,
+        max=10,
         default=1.0,
         step=0.1,
         label="Radius",

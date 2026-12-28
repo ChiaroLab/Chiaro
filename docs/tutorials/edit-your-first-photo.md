@@ -19,7 +19,7 @@ You need a Windows computer with [Git](https://git-scm.com/) and
 Open PowerShell and run:
 
 ```powershell
-git clone https://github.com/TommasoFerrario18/Chiaro.git
+git clone https://github.com/ChiaroLab/Chiaro.git
 cd Chiaro
 uv sync
 ```
