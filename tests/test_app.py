@@ -73,6 +73,8 @@ def test_valid_settings_are_used_without_a_message(
 def test_windows_taskbar_identity_is_set_before_the_application_is_created(
     settings_file: Path, qapp: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Without valid settings, app.main() opens a modal warning that nobody would close.
+    settings_file.write_text("[pipeline]\npreview_long_edge = 800\n", encoding="utf-8")
     # The ID is process-wide, so clear what an earlier test's app.main() may have left.
     ctypes.oledll.shell32.SetCurrentProcessExplicitAppUserModelID("Chiaro.Tests")
     ids_at_creation: list[str | None] = []

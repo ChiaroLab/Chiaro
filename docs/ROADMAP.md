@@ -351,7 +351,7 @@ The loop that works best: **Plan → review → Agent → tests → commit**, on
 **Open decisions**
 
 - Desktop (PySide6) vs a local web UI (e.g. FastAPI + a JS front end) — this plan assumes desktop.
-- Licence and whether the project will be public on GitHub.
+- Whether the project will be public on GitHub.
 
 **Stretch goals**
 
